@@ -1,0 +1,236 @@
+PEER TUTORING PROJECT SETUP COMMAND HISTORY
+Through October 28, 2026
+Shell: Windows PowerShell
+
+This is a reference, not a script to run from top to bottom.
+Some commands are one-time actions already completed. Commands used by
+Codex are included alongside those you ran yourself. Do not repeat commits,
+remote creation, or project creation if they already exist.
+
+1. CHECK GIT AND COMMIT IDENTITY
+Run from any folder:
+
+git --version
+git config --global user.name
+git config --global user.email
+
+These inspect Git and the identity attached to commits. They do not sign
+in to GitHub. No identity-changing commands were required in our setup.
+
+2. CREATE THE PROJECT AND INITIALIZE GIT
+Run from your chosen projects directory:
+
+mkdir peer-tutoring
+cd peer-tutoring
+mkdir backend, frontend, docs
+git init
+git status
+code .
+
+The comma-separated mkdir syntax above is for PowerShell.
+backend/, frontend/, and docs/ hold the API, UI, and documentation.
+code . opens the current folder in VS Code.
+
+3. CREATE THE INITIAL FILES
+Created through the editor/Codex rather than a terminal command:
+
+.gitignore
+README.md
+backend/.gitkeep
+frontend/.gitkeep
+docs/.gitkeep
+
+.gitkeep is an ordinary placeholder file so Git can track an otherwise
+empty directory. The existing file.txt and test.py were initially excluded
+from commits and preserved. Later status reports showed a clean tree;
+we have not established what happened to those files, so do not assume
+they still need to be added or removed.
+
+4. FIRST LOCAL COMMIT
+Run from the project root. Only if the original file.txt is still staged,
+unstage it without deleting it, before staging the setup files.
+
+# Unstage an existing file before the first commit, if needed:
+git rm --cached -- file.txt
+
+# Rename the current initial branch if it is still named master:
+git branch -m main
+
+# Stage only the setup files:
+git add .gitignore README.md backend/.gitkeep frontend/.gitkeep docs/.gitkeep
+git diff --staged
+git commit -m "chore: initialize project structure"
+git status
+git log -1 --oneline
+
+Verified initial commit:
+d9c07e8 chore: initialize project structure
+
+The unstage and branch-rename commands document the intended operations;
+the exact commands Codex used for those operations were not reported.
+Do not run git rm --cached for a file that is not staged/tracked.
+
+5. CONNECT THE EXISTING GITHUB REPOSITORY AND PUSH
+Run from the project root:
+
+git remote -v
+
+Only if origin does not already exist:
+git remote add origin https://github.com/Divinedickson/peer-tutoring.git
+
+Push the initial branch and establish tracking:
+git push -u origin main
+
+Inspect:
+git status
+
+Local main now tracks origin/main. Later pushes can use git push.
+Repository: https://github.com/Divinedickson/peer-tutoring
+
+6. CHECK PYTHON AND PIPENV
+Run from the project root:
+
+python --version
+where.exe python
+py --list-paths
+where.exe py
+pipenv --version
+
+Fallback check if the pipenv command is unavailable:
+python -m pipenv --version
+
+Reported results:
+- Python 3.13.5
+- Python interpreter:
+  C:\Users\Divine\AppData\Local\Programs\Python\Python313\python.exe
+- Pipenv 2026.6.2
+- py --list-paths reported no installed Pythons, despite the working
+  python command. We used the explicit interpreter path instead.
+
+7. CREATE THE BACKEND PIPENV ENVIRONMENT
+Run from the project root:
+
+cd backend
+$env:PIPENV_VENV_IN_PROJECT = "1"
+pipenv --python "C:\Users\Divine\AppData\Local\Programs\Python\Python313\python.exe"
+
+Verify while still inside backend/:
+pipenv --venv
+pipenv run python --version
+pipenv run python -c "import sys; print(sys.executable)"
+
+Check that the environment is ignored:
+git check-ignore .venv/Scripts/python.exe
+
+Reported results:
+- backend/.venv/ created, using Python 3.13.5.
+- backend/Pipfile created with empty dependency sections.
+- No lockfile yet at this stage.
+- Pipenv succeeded using its built-in venv fallback after permission
+  restrictions. The exact fallback command was not reported.
+
+Pipenv manages the virtual environment. No separate python -m venv step
+is needed. The environment directory is not committed to Git.
+
+8. COMMIT THE INITIAL PIPFILE
+Return to the project root first:
+
+cd ..
+git status --short
+git add backend/Pipfile
+git diff --staged
+git commit -m "chore: configure backend Pipenv environment"
+git push
+
+You confirmed completing this checkpoint.
+If git diff opens in a pager, press q to exit the pager.
+
+9. INSTALL DJANGO AND DJANGO REST FRAMEWORK
+Run from the project root:
+
+cd backend
+pipenv install "django>=5.2,<5.3" djangorestframework
+
+Verify:
+pipenv run python -m django --version
+pipenv run python -c "import rest_framework; print(rest_framework.VERSION)"
+pipenv run python -m pip check
+pipenv --venv
+
+Reported results:
+- Django 5.2.18
+- Django REST Framework 3.18.3
+- No broken requirements.
+- backend/Pipfile updated and backend/Pipfile.lock generated.
+
+The Pipfile records dependency requirements. Pipfile.lock records the exact
+resolved package versions. Both belong in Git.
+
+10. COMMIT THE DEPENDENCY FILES
+Run from the project root:
+
+cd ..
+git add backend/Pipfile backend/Pipfile.lock
+git diff --staged
+git commit -m "chore: add Django and REST framework dependencies"
+git push
+
+You confirmed completing this checkpoint.
+
+11. CREATE THE DJANGO PROJECT AND ACCOUNTS APP
+Run from the project root:
+
+cd backend
+pipenv run django-admin startproject config .
+pipenv run python manage.py startapp accounts
+
+Changes made through the editor/Codex:
+- Added rest_framework and accounts to INSTALLED_APPS.
+- Removed backend/.gitkeep because backend/ now contains real files.
+
+Verify:
+pipenv run python manage.py check
+git status --short
+
+Reported check result:
+System check identified no issues (0 silenced).
+
+config/ holds project settings and root URLs.
+accounts/ will hold the custom User model and account-related behavior.
+manage.py is the entry point for Django management commands.
+
+12. CURRENT STEP AND STOPPING POINT
+The latest Codex prompt asks for the custom accounts.User model,
+email-based manager, compatible forms/admin, and AUTH_USER_MODEL setting.
+Its completion has not yet been reported.
+
+Verification command for that step, from backend/:
+pipenv run python manage.py check
+
+DO NOT RUN YET:
+- pipenv run python manage.py makemigrations
+- pipenv run python manage.py migrate
+- pipenv run python manage.py createsuperuser
+
+We still need to complete the custom user setup, move the generated secret
+key out of settings into ignored environment configuration, and configure
+PostgreSQL before the first database migration. Do not commit a real secret
+key or .env file.
+
+13. EVERYDAY GIT COMMANDS FOR FUTURE WORK
+Run from the project root:
+
+git status
+git diff
+git add path/to/specific-file
+git diff --staged
+git commit -m "Describe the change"
+git push
+
+Replace the example path and message with the real file and change.
+You handle all staging, commits, and pushes yourself. Codex should make
+requested code changes and report the diff, then stop.
+
+NOT A PYTHON REQUIREMENTS FILE
+Do not run pip install -r setup_commands.txt. This file is command history.
+Our dependency source is backend/Pipfile and backend/Pipfile.lock.
