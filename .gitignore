@@ -1,0 +1,42 @@
+# Environment variables (keep the example template)
+.env
+.env.*
+!.env.example
+
+# Python virtual environments and caches
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.tox/
+.nox/
+
+# Local database and uploaded media
+db.sqlite3
+media/
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+build/
+.next/
+
+# Logs
+*.log
+*.log.*
+
+# Operating system files
+.DS_Store
+._*
+.Spotlight-V100/
+.Trashes/
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
