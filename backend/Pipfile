@@ -4,6 +4,8 @@ verify_ssl = true
 name = "pypi"
 
 [packages]
+django = "<5.3,>=5.2"
+djangorestframework = "*"
 
 [dev-packages]
 
