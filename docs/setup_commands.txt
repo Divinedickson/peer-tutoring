@@ -199,10 +199,12 @@ config/ holds project settings and root URLs.
 accounts/ will hold the custom User model and account-related behavior.
 manage.py is the entry point for Django management commands.
 
-12. CURRENT STEP AND STOPPING POINT
-The latest Codex prompt asks for the custom accounts.User model,
-email-based manager, compatible forms/admin, and AUTH_USER_MODEL setting.
-Its completion has not yet been reported.
+12. CUSTOM USER AND SECRET CONFIGURATION - COMPLETED
+Implemented accounts.User with an email-based manager, compatible
+creation/change forms and admin, and AUTH_USER_MODEL = "accounts.User".
+The generated Django secret key was moved to ignored backend/.env.
+settings.py reads DJANGO_SECRET_KEY from the environment. Pipenv loads
+backend/.env when run from backend/. No real secrets belong in Git.
 
 Verification command for that step, from backend/:
 pipenv run python manage.py check
@@ -212,10 +214,10 @@ DO NOT RUN YET:
 - pipenv run python manage.py migrate
 - pipenv run python manage.py createsuperuser
 
-We still need to complete the custom user setup, move the generated secret
-key out of settings into ignored environment configuration, and configure
-PostgreSQL before the first database migration. Do not commit a real secret
-key or .env file.
+The custom user and secret configuration checks passed with no issues.
+PostgreSQL connection setup is recorded in section 14 below. Initial
+migrations and database schema creation remain pending. Do not commit
+a real secret key or .env file.
 
 13. EVERYDAY GIT COMMANDS FOR FUTURE WORK
 Run from the project root:
@@ -234,3 +236,90 @@ requested code changes and report the diff, then stop.
 NOT A PYTHON REQUIREMENTS FILE
 Do not run pip install -r setup_commands.txt. This file is command history.
 Our dependency source is backend/Pipfile and backend/Pipfile.lock.
+
+14. LOCAL POSTGRESQL CONFIGURATION AND DJANGO CONNECTION
+Completed configuration:
+- Root compose.yaml defines one db service using official postgres:17.
+- The named postgres_data volume mounts at /var/lib/postgresql/data.
+  Compose normally prefixes the actual volume name with the project name.
+- Host 127.0.0.1:5433 maps to container port 5432.
+- The health check runs pg_isready using the container's database/user.
+- Only POSTGRES_DB, POSTGRES_USER, and POSTGRES_PASSWORD are passed to db;
+  Compose requires nonempty values. DJANGO_SECRET_KEY is not passed.
+- Existing backend/.env values were preserved. This file is ignored.
+  backend/.env.example provides safe examples and belongs in Git.
+
+Configuration variable reference (placeholders only; not actual values):
+DJANGO_SECRET_KEY=<your-development-secret>
+POSTGRES_DB=<database-name>
+POSTGRES_USER=<database-user>
+POSTGRES_PASSWORD=<strong-local-database-password>
+POSTGRES_HOST=<database-host>
+POSTGRES_PORT=<host-port>
+
+For local Docker access, the database host is 127.0.0.1 and host port is
+5433. Do not replace existing credentials with these placeholders.
+
+Docker setup commands - run yourself from the project root in a terminal
+that has Docker access, with Docker Desktop's Linux engine running:
+
+docker compose --env-file backend/.env config --quiet
+docker compose --env-file backend/.env up -d db
+docker compose --env-file backend/.env ps db
+
+Docker commands were NOT run by Codex for this step. Container health was
+not independently checked here. The successful Django connection below
+confirms database connectivity at verification time, not Docker health.
+If host port 5433 is occupied, stop and investigate; do not remove unrelated
+containers or change credentials to work around a connection error.
+
+Completed driver installation - run from backend/:
+
+pipenv install "psycopg[binary]"
+
+Installed Psycopg version: 3.3.6, with the binary extra.
+Pipfile and Pipfile.lock were updated in the existing backend environment.
+No global packages were installed.
+
+Django DATABASES now uses django.db.backends.postgresql and reads NAME,
+USER, PASSWORD, HOST, and PORT from the corresponding POSTGRES_* variables
+listed above via os.environ. No credentials are embedded in settings.py.
+
+Verification commands - run from backend/:
+
+pipenv run python -m pip check
+pipenv run python manage.py check
+pipenv run python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print('Database connection successful'); connection.close()"
+
+Observed verification outcomes:
+- No broken requirements found.
+- System check identified no issues (0 silenced).
+- Database connection successful; the verification connection was closed.
+
+Daily start - from the project root:
+
+docker compose --env-file backend/.env up -d db
+docker compose --env-file backend/.env ps db
+
+Wait until db is healthy. Then, from backend/:
+
+pipenv run python manage.py runserver
+
+Django startup is a daily-use command, not a command run during this step.
+Until migrations are explicitly authorized and applied, Django may warn
+about unapplied migrations and database-backed features are not ready.
+
+Daily stop: press Ctrl+C in the Django terminal. From the project root:
+
+docker compose --env-file backend/.env stop db
+
+Stopping the service preserves data. Removing postgres_data, including
+with docker compose down -v, permanently deletes its database data.
+Do not remove the volume as part of routine shutdown. PostgreSQL initial
+database/user/password variables initialize a new data volume only;
+editing .env does not update credentials in an existing database.
+
+Pending, NOT performed in this step:
+- makemigrations and migrate (wait for explicit authorization).
+- Superuser creation and API implementation.
+- Git staging, commits, and pushes (handled by you).

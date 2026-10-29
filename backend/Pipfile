@@ -6,6 +6,7 @@ name = "pypi"
 [packages]
 django = "<5.3,>=5.2"
 djangorestframework = "*"
+psycopg = {extras = ["binary"], version = "*"}
 
 [dev-packages]
 
