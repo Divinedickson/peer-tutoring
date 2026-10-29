@@ -319,7 +319,46 @@ Do not remove the volume as part of routine shutdown. PostgreSQL initial
 database/user/password variables initialize a new data volume only;
 editing .env does not update credentials in an existing database.
 
-Pending, NOT performed in this step:
-- makemigrations and migrate (wait for explicit authorization).
+Pending at the PostgreSQL connection checkpoint:
+- Migration generation and application were not performed in that step.
+  See section 15 for the later migration-generation result.
 - Superuser creation and API implementation.
 - Git staging, commits, and pushes (handled by you).
+
+15. INITIAL ACCOUNTS MIGRATION - GENERATED AND REVIEWED, NOT APPLIED
+Run from backend/ using the existing Pipenv environment:
+
+pipenv run python manage.py makemigrations accounts
+
+Purpose: generate the initial schema definition from accounts.User without
+applying schema changes to PostgreSQL.
+Actual result: generated accounts/migrations/0001_initial.py with one
+CreateModel operation for User.
+
+Reviewed migration contents:
+- EmailField has unique=True; there is no username field.
+- email_verified is a BooleanField with default=False.
+- Inherited password, last_login, first_name, last_name, date_joined,
+  is_active, is_staff, and is_superuser fields are present.
+- groups and user_permissions many-to-many relationships are present.
+- The custom UserManager is serialized as the objects manager.
+- The migration depends on auth.0012_alter_user_first_name_max_length.
+
+pipenv run python manage.py check
+
+Purpose: validate Django's model and project configuration.
+Actual result: System check identified no issues (0 silenced).
+
+pipenv run python manage.py migrate --plan
+
+Purpose: inspect the ordered pending migration operations without applying
+them. Actual result: command succeeded and listed 19 pending migrations:
+contenttypes (2), auth (12), accounts (1), admin (3), and sessions (1).
+The order puts contenttypes/auth before accounts.0001_initial, then admin
+and sessions. Django's historical auth plan mentions User/username, but
+the built-in auth.User model is swapped out by AUTH_USER_MODEL; these
+descriptions do not add a username field to accounts.User.
+
+PENDING: applying migrations to create the schema. migrate without --plan
+was NOT run. No superuser was created, models were not changed, and no
+Docker commands or Git staging/commit/push operations were performed.
