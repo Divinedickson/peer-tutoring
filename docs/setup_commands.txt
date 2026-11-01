@@ -359,6 +359,82 @@ and sessions. Django's historical auth plan mentions User/username, but
 the built-in auth.User model is swapped out by AUTH_USER_MODEL; these
 descriptions do not add a username field to accounts.User.
 
-PENDING: applying migrations to create the schema. migrate without --plan
-was NOT run. No superuser was created, models were not changed, and no
+At this checkpoint, applying migrations was PENDING. migrate without --plan
+was NOT run until section 16 below. No superuser was created, models were not changed, and no
 Docker commands or Git staging/commit/push operations were performed.
+
+16. APPLY EXISTING MIGRATIONS - COMPLETED NOVEMBER 1, 2026
+Confirmed before application: Django uses PostgreSQL at 127.0.0.1:5433
+and AUTH_USER_MODEL is accounts.User. Credentials were not displayed.
+Run from backend/ using the existing Pipenv environment:
+
+pipenv run python manage.py migrate --plan
+
+Purpose: review pending operations before changing the database schema.
+Actual result: succeeded; 19 migrations were pending across contenttypes,
+auth, accounts, admin, and sessions, including accounts.0001_initial.
+
+pipenv run python manage.py migrate
+
+Purpose: apply the existing migration files to the local database.
+Actual result: all 19 migrations applied successfully, each reporting OK.
+Migration application is COMPLETED for the existing migrations.
+
+pipenv run python manage.py showmigrations
+
+Purpose: verify recorded migration application status.
+Actual result: all 19 existing migrations marked [X], with none unapplied:
+accounts (1), admin (3), auth (12), contenttypes (2), sessions (1).
+
+pipenv run python manage.py check
+
+Purpose: validate Django configuration following migration application.
+Actual result: System check identified no issues (0 silenced).
+
+The earlier pending-migration notes describe historical checkpoints;
+existing migrations are now applied. No models changed or new migrations
+generated during this step. No superuser was created, Docker commands run,
+or Git staging/commit/push operations performed.
+
+17. CUSTOM USER TESTS AND MANUAL ADMIN WORKFLOW
+Added focused tests in backend/accounts/tests.py for:
+- Email whitespace/case normalization and password hashing/check_password.
+- Missing email errors and ordinary-user permission/verification defaults.
+- Superuser administrator flags and rejection of explicitly false flags.
+- Database rejection of duplicate normalized emails, using an inner
+  transaction.atomic() so the IntegrityError does not break the test transaction.
+- Email authentication with uppercase letters or outer whitespace, and
+  rejection of an incorrect password.
+
+Run from backend/:
+
+pipenv run python manage.py test accounts
+
+Actual result on November 1, 2026: all 9 tests passed (OK).
+Django reported no system check issues (0 silenced). The runner created
+and destroyed its separate test database; no test users were written to
+the normal development database. No database permissions were changed.
+
+Manual superuser creation - run yourself from backend/ when needed:
+
+pipenv run python manage.py createsuperuser
+
+Supply your own email and password interactively. Do not put credentials
+in this document or command history. This command creates a real local
+administrator; it was not run by Codex during the test step.
+
+Correct Django startup command - from backend/:
+
+pipenv run python manage.py runserver
+
+Manual admin email login: open http://127.0.0.1:8000/admin/ and enter the
+superuser email and password. Successful login should open the Django
+administration index.
+
+User-confirmed manual verification (November 1, 2026): successfully logged
+in to Django admin using email and successfully opened the Users page.
+This confirmation was provided by the user, not independently observed
+by Codex. The automated tests separately confirm email/password authentication.
+
+No application behavior changed, endpoints added, Docker commands run,
+or Git staging/commit/push operations performed during this step.
