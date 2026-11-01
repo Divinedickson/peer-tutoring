@@ -436,5 +436,31 @@ in to Django admin using email and successfully opened the Users page.
 This confirmation was provided by the user, not independently observed
 by Codex. The automated tests separately confirm email/password authentication.
 
+18. REGISTRATION SERIALIZER AND FOCUSED TESTS - COMPLETED
+Added backend/accounts/serializers.py with RegisterSerializer. It requires
+email, first_name, last_name, password, and password_confirm; rejects blank
+names and malformed email; normalizes email through the existing manager;
+and reports an existing normalized email as an email field error.
+
+Password inputs are write-only and preserve whitespace. Matching passwords
+are checked against Django's configured validators using an unsaved User
+with the submitted email and names. Creation removes password_confirm and
+uses User.objects.create_user for hashing. Only the five declared inputs
+are accepted into validated data; submitted permission/verification flags
+cannot elevate users. Output contains no passwords or password hashes.
+email_verified remains False. Domain restrictions and email verification
+are not implemented; no views, URLs, models, migrations, or dependencies
+were added in this step.
+
+Run from backend/:
+
+pipenv run python manage.py test accounts
+
+Actual result: 19 tests passed (OK), including 10 registration serializer
+tests and the 9 existing model/authentication tests. Django reported no
+system check issues (0 silenced). The runner created and destroyed its
+separate test database; registration test users were not written to the
+normal development database. No Git staging/commit/push performed.
+
 No application behavior changed, endpoints added, Docker commands run,
 or Git staging/commit/push operations performed during this step.
