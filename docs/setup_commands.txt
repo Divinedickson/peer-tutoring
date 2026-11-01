@@ -462,5 +462,61 @@ system check issues (0 silenced). The runner created and destroyed its
 separate test database; registration test users were not written to the
 normal development database. No Git staging/commit/push performed.
 
+19. REGISTRATION API ENDPOINT - AUTOMATED VERIFICATION COMPLETED
+Added RegisterView using DRF CreateAPIView, the existing RegisterSerializer,
+and explicit AllowAny permission. A separate read-only response serializer
+returns only id, email, first_name, last_name, and email_verified on HTTP 201.
+Invalid serializer input returns HTTP 400. Registration does not log users
+in or issue tokens. Passwords, hashes, and permission flags are not returned.
+
+accounts/urls.py defines register/ and config/urls.py includes it under
+api/accounts/, preserving the existing admin/ route. The resulting URL is:
+POST /api/accounts/register/
+
+Commands run from backend/:
+
+pipenv run python manage.py test accounts
+pipenv run python manage.py check
+
+Actual results: all 25 accounts tests passed (OK), including 6 new API tests.
+Coverage includes anonymous registration, exact public response fields,
+hashed passwords, unverified status, invalid input without user creation,
+duplicate normalized email, attempted permission elevation, and GET 405.
+The runner created and destroyed its separate test database. Both the test
+run and standalone Django check reported no issues (0 silenced).
+
+MANUAL INSOMNIA TESTING - REGISTRATION USER-CONFIRMED:
+The user confirmed successful registration through Insomnia. This is
+user-confirmed manual verification, not independently observed by Codex.
+Manual duplicate-email testing remains PENDING: the user has not explicitly
+confirmed that result. Other manual validation checks below also remain
+pending unless explicitly confirmed; automated test results above are separate.
+
+Manual testing instructions:
+1. With the existing local database running, start Django from backend/:
+   pipenv run python manage.py runserver
+2. In Insomnia create a POST request to:
+   http://127.0.0.1:8000/api/accounts/register/
+3. Set authentication to None and body type to JSON (application/json).
+   Send the following shape, replacing placeholders locally:
+   {
+     "email": "<unused-test-email>",
+     "first_name": "<first-name>",
+     "last_name": "<last-name>",
+     "password": "<strong-test-password>",
+     "password_confirm": "<same-strong-test-password>"
+   }
+4. Expect 201 and exactly id, email, first_name, last_name, email_verified;
+   the email should be normalized and email_verified should be false.
+   This manual POST creates a real development database user.
+5. Repeat the email with uppercase/outer whitespace: expect 400 with an
+   email error. Try mismatched passwords or a blank name: expect 400.
+   GET the endpoint: expect 405. No login session or token is issued.
+Do not record actual account credentials in this documentation.
+
+No login endpoint, tokens, email delivery, university verification,
+dependencies, model changes, migrations, Docker commands, or Git
+staging/commit/push operations were added or performed in this step.
+
 No application behavior changed, endpoints added, Docker commands run,
 or Git staging/commit/push operations performed during this step.

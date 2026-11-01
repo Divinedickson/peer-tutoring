@@ -1,6 +1,8 @@
 from django.contrib.auth import authenticate, get_user_model
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+from django.urls import reverse
+from rest_framework.test import APITestCase
 
 from .serializers import RegisterSerializer
 
@@ -174,3 +176,76 @@ class RegisterSerializerTests(TestCase):
         self.assertFalse(user.email_verified)
         self.assertFalse(user.groups.exists())
         self.assertFalse(user.user_permissions.exists())
+
+
+class RegisterAPITests(APITestCase):
+    def setUp(self):
+        self.url = reverse("accounts:register")
+        self.data = {
+            "email": "  Api.User@EXAMPLE.COM  ",
+            "first_name": "Amelia",
+            "last_name": "Rivera",
+            "password": "Unique-api-test-passphrase-829!",
+            "password_confirm": "Unique-api-test-passphrase-829!",
+        }
+
+    def test_unauthenticated_registration_creates_user_without_login(self):
+        self.assertEqual(self.url, "/api/accounts/register/")
+        response = self.client.post(self.url, self.data, format="json")
+        self.assertEqual(response.status_code, 201)
+        user = User.objects.get(email="api.user@example.com")
+        self.assertTrue(user.check_password(self.data["password"]))
+        self.assertNotEqual(user.password, self.data["password"])
+        self.assertFalse(user.email_verified)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_response_contains_exactly_public_fields(self):
+        response = self.client.post(self.url, self.data, format="json")
+        self.assertEqual(response.status_code, 201)
+        user = User.objects.get()
+        self.assertEqual(response.json(), {
+            "id": user.pk,
+            "email": "api.user@example.com",
+            "first_name": "Amelia",
+            "last_name": "Rivera",
+            "email_verified": False,
+        })
+
+    def test_invalid_inputs_return_400_without_creating_users(self):
+        invalid_payloads = [
+            {},
+            {**self.data, "email": "not-an-email"},
+            {**self.data, "first_name": " "},
+            {**self.data, "password_confirm": "different"},
+            {**self.data, "password": "x", "password_confirm": "x"},
+        ]
+        for data in invalid_payloads:
+            with self.subTest(data_fields=list(data)):
+                response = self.client.post(self.url, data, format="json")
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(User.objects.exists())
+
+    def test_duplicate_normalized_email_returns_400(self):
+        User.objects.create_user("api.user@example.com")
+        response = self.client.post(self.url, self.data, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("email", response.data)
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_submitted_flags_cannot_elevate_user(self):
+        response = self.client.post(self.url, {
+            **self.data, "is_staff": True, "is_superuser": True,
+            "email_verified": True, "groups": [1], "user_permissions": [1],
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        user = User.objects.get()
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+        self.assertFalse(user.email_verified)
+        self.assertFalse(user.groups.exists())
+        self.assertFalse(user.user_permissions.exists())
+
+    def test_get_is_not_allowed(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 405)
+        self.assertFalse(User.objects.exists())

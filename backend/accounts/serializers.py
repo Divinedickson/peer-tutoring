@@ -6,6 +6,13 @@ from rest_framework import serializers
 User = get_user_model()
 
 
+class RegisterResponseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ("id", "email", "first_name", "last_name", "email_verified")
+        read_only_fields = fields
+
+
 class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=254)
     first_name = serializers.CharField(max_length=150, allow_blank=False)
