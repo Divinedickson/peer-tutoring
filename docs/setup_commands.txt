@@ -514,6 +514,46 @@ Manual testing instructions:
    GET the endpoint: expect 405. No login session or token is issued.
 Do not record actual account credentials in this documentation.
 
+20. REGISTRATION-EMAIL VERIFICATION TOKEN HELPERS
+Added accounts/tokens.py with generate_email_verification_token(user) and
+validate_email_verification_token(token). Django signing uses a dedicated
+accounts.registration-email-verification salt and a timestamp. Payloads
+contain only the saved user ID and current normalized email. Signing is
+not encryption: payloads are readable and contain no passwords or secrets.
+EMAIL_VERIFICATION_TIMEOUT_SECONDS is configured as 86400 (24 hours).
+
+Validation returns the matching active, unverified user without modifying
+the account. Tampered/expired tokens, malformed payloads, missing users,
+changed email, already-verified users, and inactive users raise the same
+InvalidEmailVerificationToken error with a generic controlled message.
+No endpoints, email delivery, or registration behavior were changed.
+
+Added 11 focused token tests, including successful non-mutating validation,
+payload contents, wrong salt, each rejection case, and expiration using a
+mocked clock without sleeping. All accounts tests are run with:
+
+pipenv run python manage.py test accounts
+
+Initial Codex attempt on November 2, 2026: 36 tests discovered, but PostgreSQL
+connection timed out during separate test database setup. No tests ran in
+that attempt. Initial stalled attempts were
+interrupted; a retry with process-local PGCONNECT_TIMEOUT=5 failed with
+django.db.utils.OperationalError: connection timeout expired.
+Database permissions, credentials, and Docker configuration were not changed.
+User-confirmed verification on November 2, 2026: all 36 accounts tests
+passed in 6.841 seconds. System checks found no issues, and Django
+destroyed the separate test database afterward. Testing is complete;
+this successful result was reported by the user, not observed by Codex.
+No test users were written to the normal development database.
+
+pipenv run python manage.py check
+
+Actual Codex result: System check identified no issues (0 silenced).
+The subsequent successful accounts test run is user-confirmed above.
+
+No dependencies, models, migrations, Git staging, commits, or pushes were
+added or performed during this step.
+
 No login endpoint, tokens, email delivery, university verification,
 dependencies, model changes, migrations, Docker commands, or Git
 staging/commit/push operations were added or performed in this step.
