@@ -109,6 +109,84 @@ class EmailVerificationTokenTests(TestCase):
         self.assert_invalid(token)
 
 
+class VerifyEmailAPITests(APITestCase):
+    def setUp(self):
+        self.url = reverse("accounts:verify-email")
+        self.user = User.objects.create_user("verify@example.com")
+        self.other_user = User.objects.create_user("other@example.com")
+        self.token = generate_email_verification_token(self.user)
+
+    def assert_rejected_without_changes(self, data):
+        before = list(User.objects.order_by("pk").values())
+        response = self.client.post(self.url, data, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("token", response.data)
+        self.assertEqual(list(User.objects.order_by("pk").values()), before)
+        return response
+
+    def test_valid_token_verifies_only_matching_user(self):
+        self.assertEqual(self.url, "/api/accounts/verify-email/")
+        before = User.objects.filter(pk=self.user.pk).values().get()
+        response = self.client.post(self.url, {"token": self.token}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"detail": "Email verified successfully."})
+        after = User.objects.filter(pk=self.user.pk).values().get()
+        self.assertEqual(after, {**before, "email_verified": True})
+        self.other_user.refresh_from_db()
+        self.assertFalse(self.other_user.email_verified)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_missing_blank_and_malformed_tokens_are_rejected(self):
+        for data in ({}, {"token": ""}, {"token": " \t "}, {"token": None},
+                     {"token": []}, {"token": "not-a-token"}):
+            # Do not include actual token values in subtest failure labels.
+            with self.subTest(case_type=type(data.get("token")).__name__):
+                self.assert_rejected_without_changes(data)
+
+    def test_token_whitespace_is_not_trimmed(self):
+        self.assert_rejected_without_changes({"token": " " + self.token + " "})
+
+    def test_tampered_token_is_rejected(self):
+        response = self.assert_rejected_without_changes({"token": self.token + "tampered"})
+        self.assertEqual(response.json(), {"token": ["Invalid or expired email verification token."]})
+
+    def test_expired_token_is_rejected_without_sleeping(self):
+        with patch("django.core.signing.time.time", return_value=2000000000):
+            token = generate_email_verification_token(self.user)
+        with patch("django.core.signing.time.time", return_value=2000086401):
+            self.assert_rejected_without_changes({"token": token})
+
+    def test_changed_email_is_rejected(self):
+        self.user.email = "changed@example.com"
+        self.user.save(update_fields=["email"])
+        self.assert_rejected_without_changes({"token": self.token})
+
+    def test_inactive_user_is_rejected(self):
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        self.assert_rejected_without_changes({"token": self.token})
+
+    def test_nonexistent_user_is_rejected(self):
+        self.user.delete()
+        self.assert_rejected_without_changes({"token": self.token})
+
+    def test_already_verified_user_is_rejected(self):
+        self.user.email_verified = True
+        self.user.save(update_fields=["email_verified"])
+        self.assert_rejected_without_changes({"token": self.token})
+
+    def test_successfully_consumed_token_cannot_be_reused(self):
+        response = self.client.post(self.url, {"token": self.token}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assert_rejected_without_changes({"token": self.token})
+
+    def test_get_returns_405_without_changing_users(self):
+        before = list(User.objects.order_by("pk").values())
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 405)
+        self.assertEqual(list(User.objects.order_by("pk").values()), before)
+
+
 class UserManagerTests(TestCase):
     def test_create_user_normalizes_email(self):
         user = User.objects.create_user("  Mixed.Case@EXAMPLE.COM \t")

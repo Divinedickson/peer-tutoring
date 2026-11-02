@@ -551,6 +551,49 @@ pipenv run python manage.py check
 Actual Codex result: System check identified no issues (0 silenced).
 The subsequent successful accounts test run is user-confirmed above.
 
+21. VERIFY-EMAIL API ENDPOINT - AUTOMATED VERIFICATION COMPLETED
+POST /api/accounts/verify-email/ accepts JSON with a required nonblank
+token string. VerifyEmailSerializer preserves whitespace and uses the
+existing token validation helper. InvalidEmailVerificationToken becomes
+a generic token field validation error without internal details.
+
+VerifyEmailView explicitly uses AllowAny. On successful validation it
+updates only email_verified to True for the matching user and returns
+HTTP 200: {"detail": "Email verified successfully."}
+The conditional update rechecks email, active status, and unverified state
+to reject concurrent token reuse. Invalid, expired, or reused tokens return
+400. Failed requests leave users unchanged; GET returns 405 without updates.
+No login session or authentication token is issued. Registration and admin
+routes are preserved. No emails are sent or university verification added.
+
+Commands run from backend/ using the existing Pipenv environment:
+
+pipenv run python manage.py test accounts
+pipenv run python manage.py check
+
+Actual results on November 2, 2026: all 47 accounts tests passed in 13.795
+seconds (OK), including 11 new verification API tests. Django destroyed
+the separate test database afterward. Both test system checks and the
+standalone check reported no issues (0 silenced). A process-local
+PGCONNECT_TIMEOUT=5 bounded database connection waits for this run;
+no persistent database settings were changed.
+
+Tests cover correct-user verification, exact response, missing/blank/
+malformed/tampered/expired tokens, preserved token whitespace, changed
+email, inactive/missing/already-verified users, reuse, failed-request
+non-mutation, and GET 405. Expiration is tested without sleeping.
+
+Manual API checks COMPLETED - user-confirmed verification (November 2, 2026):
+- The first POST to /api/accounts/verify-email/ returned HTTP 200 with
+  {"detail": "Email verified successfully."}
+- Reusing the same token returned HTTP 400 with the token error.
+These results were confirmed by the user, not independently observed by Codex.
+Do not record actual tokens or credentials in documentation. No token
+delivery or generation endpoint was added in this step.
+
+No models, migrations, dependencies, Docker commands, Git staging, commits,
+or pushes were changed, added, or performed in this step.
+
 No dependencies, models, migrations, Git staging, commits, or pushes were
 added or performed during this step.
 
