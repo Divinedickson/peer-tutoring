@@ -1,13 +1,19 @@
+from django.db import transaction
 from rest_framework import generics, serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .serializers import RegisterResponseSerializer, RegisterSerializer, VerifyEmailSerializer
+from .emails import safely_send_registration_verification_email
 
 
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = (AllowAny,)
+
+    def perform_create(self, serializer):
+        user = serializer.save()
+        transaction.on_commit(lambda: safely_send_registration_verification_email(user))
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

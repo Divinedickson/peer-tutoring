@@ -55,6 +55,10 @@ MIDDLEWARE = [
 AUTH_USER_MODEL = "accounts.User"
 EMAIL_VERIFICATION_TIMEOUT_SECONDS = 86400
 
+# Local development: messages appear in the server console, not real inboxes.
+EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+DEFAULT_FROM_EMAIL = "noreply@example.com"
+
 ROOT_URLCONF = 'config.urls'
 
 TEMPLATES = [

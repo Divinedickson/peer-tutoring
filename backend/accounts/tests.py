@@ -3,8 +3,9 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.core import signing
+from django.core import mail
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
@@ -426,4 +427,78 @@ class RegisterAPITests(APITestCase):
     def test_get_is_not_allowed(self):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 405)
+        self.assertFalse(User.objects.exists())
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class RegistrationEmailTests(APITestCase):
+    def setUp(self):
+        self.url = reverse("accounts:register")
+        self.data = {
+            "email": " Email.Recipient@EXAMPLE.COM ",
+            "first_name": "Amelia",
+            "last_name": "Rivera",
+            "password": "Unique-email-test-passphrase-829!",
+            "password_confirm": "Unique-email-test-passphrase-829!",
+        }
+
+    def test_registration_sends_one_email_after_commit_and_token_verifies_user(self):
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.client.post(self.url, self.data, format="json")
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(len(callbacks), 1)
+        self.assertEqual(len(mail.outbox), 1)
+        user = User.objects.get(email="email.recipient@example.com")
+        message = mail.outbox[0]
+        self.assertEqual(message.to, [user.email])
+        self.assertEqual(message.from_email, "noreply@example.com")
+        self.assertIn(str(settings.EMAIL_VERIFICATION_TIMEOUT_SECONDS), message.body)
+        self.assertIn("POST /api/accounts/verify-email/", message.body)
+        self.assertNotIn(self.data["password"], message.body)
+        self.assertNotIn(user.password, message.body)
+        token = next(line.removeprefix("Token: ") for line in message.body.splitlines()
+                     if line.startswith("Token: "))
+        self.assertEqual(validate_email_verification_token(token), user)
+        user.refresh_from_db()
+        self.assertFalse(user.email_verified)
+        self.assertFalse(response.data["email_verified"])
+        self.assertNotIn("_auth_user_id", self.client.session)
+        verified = self.client.post(reverse("accounts:verify-email"), {"token": token}, format="json")
+        self.assertEqual(verified.status_code, 200)
+        user.refresh_from_db()
+        self.assertTrue(user.email_verified)
+
+    def test_invalid_registration_sends_no_email(self):
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.client.post(self.url, {**self.data, "email": "invalid"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(callbacks), 0)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertFalse(User.objects.exists())
+
+    def test_delivery_failure_preserves_registration_and_logs_only_generic_message(self):
+        with patch("accounts.emails.send_mail", side_effect=RuntimeError("sensitive backend detail")):
+            with self.assertLogs("accounts.emails", level="ERROR") as logs:
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self.client.post(self.url, self.data, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(set(response.data), {"id", "email", "first_name", "last_name", "email_verified"})
+        user = User.objects.get(email="email.recipient@example.com")
+        self.assertFalse(user.email_verified)
+        self.assertTrue(user.check_password(self.data["password"]))
+        self.assertEqual(logs.output, [
+            "ERROR:accounts.emails:Registration verification email delivery failed."
+        ])
+        self.assertIsNone(logs.records[0].exc_info)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_rolled_back_registration_does_not_send_email(self):
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            with transaction.atomic():
+                response = self.client.post(self.url, self.data, format="json")
+                self.assertEqual(response.status_code, 201)
+                transaction.set_rollback(True)
+        self.assertEqual(len(callbacks), 0)
+        self.assertEqual(len(mail.outbox), 0)
         self.assertFalse(User.objects.exists())

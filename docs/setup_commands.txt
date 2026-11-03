@@ -591,6 +591,70 @@ These results were confirmed by the user, not independently observed by Codex.
 Do not record actual tokens or credentials in documentation. No token
 delivery or generation endpoint was added in this step.
 
+22. AUTOMATIC LOCAL REGISTRATION EMAILS - AUTOMATED CHECKS COMPLETED
+Configured Django's console email backend and development sender
+noreply@example.com. Console emails are printed in the Django server
+terminal; they do NOT reach real inboxes. No SMTP configuration was added.
+
+accounts/emails.py provides a reusable verification email helper. It uses
+the existing token generator and the user's email, states the configured
+expiration in seconds, and includes a token with instructions for POST
+/api/accounts/verify-email/. It includes no password and explicitly says
+there is no frontend verification page yet.
+
+Registration saves the user first and schedules delivery using
+transaction.on_commit(). Delivery runs only after a successful commit;
+rolled-back registrations send nothing. This is synchronous post-commit
+delivery, not a background queue. Registration still returns 201 with
+the same public fields, leaves the user unverified, and does not log in.
+The safe delivery wrapper catches failures and logs only a generic failure
+message, without exception details, email contents, tokens, or credentials.
+Delivery failure does not undo the account or produce an unhandled 500.
+Resend/retry support remains PENDING; no resend endpoint was added.
+
+Commands run from backend/:
+
+pipenv run python manage.py test accounts
+pipenv run python manage.py check
+
+Actual results: all 51 accounts tests passed in 10.166 seconds (OK).
+The runner created and destroyed its separate test database. Both test
+system checks and the standalone Django check reported no issues
+(0 silenced). Four new email tests use the in-memory email backend and
+captureOnCommitCallbacks(execute=True), covering deferred delivery,
+recipient, token validation and verification submission, unverified status,
+invalid input, sanitized delivery failure, and transaction rollback.
+No real console tokens were printed by these tests.
+
+MANUAL REGISTRATION -> CONSOLE EMAIL -> INSOMNIA VERIFICATION: COMPLETED.
+User-confirmed successful manual testing (November 3, 2026): registration
+triggered an automatic verification email in the Django console, and
+submitting the token from that message successfully verified the email.
+These results were confirmed by the user, not independently observed by Codex.
+Token reuse in this automatic email flow has not been explicitly confirmed;
+the earlier user-confirmed reuse check in section 21 remains historical.
+No actual tokens or credentials are recorded here.
+
+Manual testing instructions for reference:
+1. With the existing local database running, from backend/ start Django:
+   pipenv run python manage.py runserver
+2. In Insomnia POST JSON to http://127.0.0.1:8000/api/accounts/register/
+   with email, first_name, last_name, password, password_confirm. Use your
+   own unused test email and matching strong test password. Expect 201
+   and email_verified=false. This creates a real local development user.
+3. Read the verification message in the Django terminal, not an inbox.
+   Copy only the value after Token: without adding whitespace. Treat it
+   as sensitive; do not paste it into documentation or shared logs.
+4. In Insomnia POST JSON {"token": "<token-from-console>"} with no auth to
+   http://127.0.0.1:8000/api/accounts/verify-email/
+   Expect 200 and {"detail": "Email verified successfully."}.
+5. Repeat the verification POST: expect 400. No login or auth token is issued.
+If delivery fails, registration still succeeds; automatic resend/retry
+is not available yet. Never document actual passwords or token values.
+
+No frontend, university verification, models, migrations, dependencies,
+Docker commands, Git staging, commits, or pushes were added or performed.
+
 No models, migrations, dependencies, Docker commands, Git staging, commits,
 or pushes were changed, added, or performed in this step.
 
