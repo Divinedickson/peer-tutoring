@@ -667,3 +667,73 @@ staging/commit/push operations were added or performed in this step.
 
 No application behavior changed, endpoints added, Docker commands run,
 or Git staging/commit/push operations performed during this step.
+
+23. JWT DEPENDENCY INSTALLATION AND LOCAL VERIFICATION - COMPLETED
+November 3, 2026. Git status was clean before the initial attempt.
+Command initially run from backend/ using the existing Pipenv environment:
+
+pipenv install "djangorestframework-simplejwt==5.5.1"
+
+The first attempt failed during locking because network access to PyPI
+was blocked (WinError 10013). A retry with network permission resolved
+dependencies, but the lockfile diff changed Django from 5.2.18 to 5.2.19
+and sqlparse from 0.6.0 to 0.6.1. DRF remained locked at 3.18.3.
+The sync was initially interrupted under the instruction to stop if
+installation changed Django or DRF versions. The user subsequently
+authorized Django 5.2.19 while requiring DRF to remain at 3.18.3.
+The existing dependency diff and environment were reviewed and preserved.
+The existing completed lockfile was used without another resolution:
+
+pipenv sync
+
+Actual result: All dependencies are now up-to-date! Network permission
+was used to download dependencies. No .env contents were displayed.
+
+Final dependency changes relative to the pre-JWT dependency files:
+- Pipfile adds djangorestframework-simplejwt ==5.5.1.
+- Django's Pipfile constraint remains >=5.2,<5.3; locked/installed Django
+  is 5.2.19. DRF remains locked/installed at 3.18.3.
+- Simple JWT 5.5.1 is locked and installed, with its required PyJWT
+  dependency at 2.15.1.
+- sqlparse, a Django dependency, changes from 0.6.0 to 0.6.1 through the
+  earlier resolution. Simple JWT does not specifically require this update
+  or the Django patch update. No other package versions changed.
+- Python remains 3.13.5. All nine locked default-package versions were
+  compared with installed package metadata and matched: asgiref 3.13.0,
+  Django 5.2.19, DRF 3.18.3, Simple JWT 5.5.1, psycopg 3.3.6,
+  psycopg-binary 3.3.6, PyJWT 2.15.1, sqlparse 0.6.1, tzdata 2026.6.
+
+Verification commands run from backend/:
+pipenv run python -m pip check
+pipenv run python manage.py check
+pipenv run python manage.py test accounts
+
+Actual results:
+- pip check: No broken requirements found.
+- Django check: System check identified no issues (0 silenced).
+- All 51 accounts tests passed in 28.487 seconds (OK). Django created
+  and destroyed its separate test database; test system checks passed.
+
+An in-memory smoke check ran through:
+pipenv run python manage.py shell --verbosity 0 --command $jwtSmoke
+The PowerShell $jwtSmoke variable contained Python code that created
+AccessToken() without a database user, serialized it, validated it with
+JWTAuthentication().get_validated_token(), and asserted token_type='access'.
+It then changed the first signature character and asserted that validation
+raised InvalidToken. Only pass/fail results were printed:
+- Access token creation, validation, and type: PASS
+- Tampered signature rejection: PASS
+No database user was created by the smoke check.
+
+Compatibility reference: Simple JWT 5.5.1 is a stable release whose PyPI
+metadata lists Python 3.13 and Django 5.2. Its stable documentation lists
+DRF 3.14/3.15. These local checks passed with DRF 3.18.3 but do not establish
+full compatibility or official support for that combination.
+https://pypi.org/project/djangorestframework-simplejwt/5.5.1/
+https://django-rest-framework-simplejwt.readthedocs.io/en/stable/getting_started.html
+
+No authentication configuration, endpoints, blacklist app, account behavior,
+or migrations were changed. No .env contents were read or displayed.
+No tokens or signing keys were printed. No staging, commits, or pushes
+were performed. Dependency installation and the requested local checks
+are complete; JWT authentication is not configured.
