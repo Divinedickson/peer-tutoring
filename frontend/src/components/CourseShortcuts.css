@@ -1,0 +1,65 @@
+.course-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.course-shortcuts-label {
+  margin-right: 3px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.course-shortcut {
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid var(--color-border);
+  border-radius: 24px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.course-shortcut:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+
+.course-shortcut[aria-pressed='true'] {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.clear-course {
+  min-height: 38px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-brand);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.clear-course:hover {
+  background: var(--color-brand-soft);
+}
+
+@media (pointer: coarse) {
+  .course-shortcut,
+  .clear-course {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .course-shortcut {
+    transition: none;
+  }
+}
