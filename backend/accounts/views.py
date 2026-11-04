@@ -8,6 +8,8 @@ from .emails import safely_send_registration_verification_email
 
 
 class RegisterView(generics.CreateAPIView):
+    # Keep these public flows independent of access JWT validity.
+    authentication_classes = ()
     serializer_class = RegisterSerializer
     permission_classes = (AllowAny,)
 
@@ -26,6 +28,7 @@ class RegisterView(generics.CreateAPIView):
 
 
 class VerifyEmailView(generics.GenericAPIView):
+    authentication_classes = ()
     serializer_class = VerifyEmailSerializer
     permission_classes = (AllowAny,)
 

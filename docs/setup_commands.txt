@@ -737,3 +737,162 @@ or migrations were changed. No .env contents were read or displayed.
 No tokens or signing keys were printed. No staging, commits, or pushes
 were performed. Dependency installation and the requested local checks
 are complete; JWT authentication is not configured.
+
+24. JWT AUTHENTICATION ENDPOINTS - AUTOMATED CHECKS COMPLETED
+November 3, 2026. Git status was clean before implementation. Installed
+Simple JWT 5.5.1 source and official documentation were consulted:
+https://django-rest-framework-simplejwt.readthedocs.io/en/stable/settings.html
+https://django-rest-framework-simplejwt.readthedocs.io/en/stable/blacklist_app.html
+https://docs.djangoproject.com/en/5.2/ref/csrf/
+
+Configuration and request flow:
+- GET /api/accounts/csrf/ returns JSON with csrfToken and sets Django's
+  CSRF cookie. This and all new authentication responses use
+  Cache-Control: no-store, including controlled failures.
+- POST /api/accounts/login/ accepts email and password. Email is normalized
+  by the existing manager and Django authenticate() checks the password.
+  Only active, email-verified users can log in. Success returns 200 with
+  access and user; user contains only id, email, first_name, last_name,
+  email_verified. Invalid credentials return the same generic 401 error.
+  Missing or malformed input returns controlled serializer errors (400).
+- Access JWTs expire after 5 minutes and are sent only as
+  Authorization: Bearer <access-token>. The default API authentication class
+  is accounts.authentication.VerifiedJWTAuthentication, extending Simple
+  JWT's database-backed JWTAuthentication, not its stateless TokenUser mode.
+  Every authenticated request reloads the user and requires active and
+  email_verified status. Django's general authentication backend and admin
+  login behavior were not changed.
+- Refresh JWTs expire after 7 days and are delivered only in the
+  refresh_token cookie, never JSON. Cookie attributes: HttpOnly, host-only
+  (no Domain), Path=/api/accounts/, SameSite=Lax, Secure when DEBUG=False.
+  DEBUG=True permits local HTTP. Registration and email verification remain
+  public and independent of bearer-header validity; no JWT is issued there.
+- POST /api/accounts/refresh/ accepts credentials only from refresh_token,
+  ignoring body/header refresh credentials. It validates the JWT, checks
+  the current database user's active/verified status, and rotates the
+  refresh cookie. Success returns 200 with only access in JSON.
+  Rotation and blacklisting are enabled, and the old refresh is blacklisted
+  transactionally. A row lock and blacklist recheck serialize consumption
+  of the same outstanding refresh token. Invalid credentials return 401.
+- POST /api/accounts/logout/ blacklists the supplied valid refresh token
+  and clears the cookie with matching path/domain and cookie flags.
+  Missing, invalid, expired, or already-revoked credentials still clear the
+  cookie and return 204 with an empty body, provided CSRF validation passes.
+  Existing access tokens survive logout until their 5-minute expiration;
+  inactive/unverified/deleted users still fail database-backed access checks.
+- GET /api/accounts/me/ requires a valid bearer access JWT and returns 200
+  with only the five public fields above. Missing/invalid credentials return
+  401. Session cookies and refresh cookies do not authenticate this endpoint.
+- Endpoints allow only their intended GET or POST method. The admin route,
+  registration, verification, console email settings, and dependency files
+  were preserved. No university verification or frontend was implemented.
+
+CSRF enforcement:
+Login, refresh, and logout explicitly invoke Django's CSRF validation,
+including for unauthenticated clients, before credential processing.
+They do not rely on SessionAuthentication. Each action requires both the
+CSRF cookie and matching X-CSRFToken header; Django also checks Origin
+and HTTPS Referer according to its normal rules. Login rotates the CSRF
+secret, so fetch a fresh CSRF token after successful login.
+
+Commands actually run from backend/:
+pipenv run python manage.py test accounts
+pipenv run python manage.py check
+pipenv run python manage.py migrate --plan
+
+Actual results:
+- All 73 accounts tests passed in 117.587 seconds (OK): 51 existing tests
+  plus 22 new JWT tests. The separate test database was created and destroyed;
+  its migrations include the blacklist schema. No test users were created
+  in the normal development database.
+- Both test system checks and the standalone system check found no issues
+  (0 silenced).
+- New tests cover successful normalized login, incorrect/unknown credentials,
+  inactive/unverified users, unchanged general Django authentication, input
+  errors, cookie flags under DEBUG=True/False, token lifetimes, refresh
+  rotation and old-token rejection, cookie-only refresh, expired/tampered/
+  wrong-type credentials, deleted users, logout revocation and cookie
+  clearing, access surviving logout, /me/ public fields and authentication,
+  and database eligibility changes after token issuance.
+- Tests use APIClient(enforce_csrf_checks=True). Missing CSRF headers,
+  missing CSRF cookies, invalid headers, and untrusted origins return 403;
+  valid CSRF succeeds for login, refresh, and logout. CSRF rotation is tested.
+- git diff --check passed. Tokens, signing keys, credentials, and cookie
+  values were not printed in reports. No .env contents were displayed.
+
+PENDING DEVELOPMENT DATABASE MIGRATIONS - NOT APPLIED:
+migrate --plan listed only 12 token_blacklist migrations:
+0001_initial, 0002_outstandingtoken_jti_hex, 0003_auto_20171017_2007,
+0004_auto_20171017_2013, 0005_remove_outstandingtoken_jti,
+0006_auto_20171017_2113, 0007_auto_20171017_2214,
+0008_migrate_to_bigautofield, 0010_fix_migrate_to_bigautofield,
+0011_linearizes_history, 0012_alter_outstandingtoken_user,
+0013_alter_blacklistedtoken_options_and_more.
+They create OutstandingToken/BlacklistedToken and apply their packaged
+schema/history updates. No development migrations were applied. Login,
+refresh, and logout with refresh credentials need this schema before use.
+Applying the pending migrations remains a separate, future action.
+
+MANUAL INSOMNIA JWT TESTING: PENDING.
+After the blacklist migrations have been separately authorized/applied:
+1. Start the existing Django development server. Use one consistent host
+   throughout, for example http://127.0.0.1:8000; do not mix localhost and
+   127.0.0.1. Enable Insomnia's cookie jar and automatic cookie handling.
+2. Register and verify an account using the existing flow if needed.
+3. GET /api/accounts/csrf/ with authentication None. Keep the returned CSRF
+   cookie in the jar. Use csrfToken from JSON in the X-CSRFToken header.
+4. POST /api/accounts/login/ with authentication None, that header, and JSON
+   containing email and password entered locally. Expect 200 with access
+   and user, plus the HttpOnly refresh cookie. Do not copy that cookie into
+   JSON or an Authorization header. Never record credentials/token values.
+5. GET /api/accounts/csrf/ again after login to refresh X-CSRFToken, because
+   login rotates the CSRF secret. Keep the updated cookie jar.
+6. GET /api/accounts/me/ with Bearer authentication using the access value
+   from login. Expect 200 with exactly the five public fields. Without
+   valid bearer authentication expect 401.
+7. POST /api/accounts/refresh/ with authentication None, an empty JSON body,
+   cookie jar enabled, and the current X-CSRFToken. Expect 200 with access
+   and an automatically replaced refresh cookie. Use the new access value
+   for /me/. No refresh token should appear in response JSON.
+8. POST /api/accounts/logout/ with authentication None, cookie jar enabled,
+   and current X-CSRFToken. Expect 204 and cookie removal. A subsequent
+   refresh without that cookie should return 401. An existing access token
+   can still reach /me/ until expiry if the account remains eligible.
+9. For each POST action, omit or alter X-CSRFToken: expect 403, including
+   when no user is logged in. Restore the valid CSRF header afterward.
+   Logout without refresh credentials still returns 204 with valid CSRF.
+Do not share exported cookie jars or store token/credential values here.
+
+Production configuration remains PENDING:
+- DEBUG and ALLOWED_HOSTS retain the existing local configuration. Set
+  appropriate deployment values and HTTPS/proxy settings before deployment.
+- Review CSRF_COOKIE_SECURE and SESSION_COOKIE_SECURE, exact trusted HTTPS
+  origins, API/frontend host layout, and credentialed CORS if needed.
+  Current refresh cookies deliberately remain host-only; issue and delete
+  them on the same API host and path. Any future domain/path policy change
+  must keep issuance/deletion aligned. Review SameSite for the final layout;
+  do not weaken CSRF checks to support a deployment topology.
+- Schedule Simple JWT's flushexpiredtokens maintenance in production and
+  review signing-key management and login/refresh abuse controls.
+Local passing tests do not establish full Simple JWT/DRF 3.18.3 compatibility
+or production readiness. Manual testing remains pending.
+
+No dependencies installed, development migrations applied, Docker commands,
+frontend changes, university verification, Git staging, commits, or pushes
+were performed in this step.
+
+25. USER-CONFIRMED MANUAL JWT CHECKS AND BLACKLIST MIGRATIONS
+November 4, 2026. The user confirmed these manual results:
+- GET /api/accounts/me/ returned the correct authenticated user.
+- Refresh returned HTTP 200.
+- Logout returned HTTP 204.
+- Refresh after logout returned "Invalid refresh credentials."
+  Its HTTP status was not reported.
+- All 12 token_blacklist migrations listed in section 24 were applied
+  successfully.
+
+These confirmations update the pending development migration and manual
+JWT testing notes at the section 24 checkpoint. The remaining manual
+checks in that section are instructions, not additional confirmed results.
+Production configuration remains pending. No tokens or credentials are
+recorded here.
