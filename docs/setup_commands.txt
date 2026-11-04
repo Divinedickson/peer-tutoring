@@ -896,3 +896,86 @@ JWT testing notes at the section 24 checkpoint. The remaining manual
 checks in that section are instructions, not additional confirmed results.
 Production configuration remains pending. No tokens or credentials are
 recorded here.
+
+26. UNIVERSITY ELIGIBILITY MODELS AND ADMIN - AUTOMATED CHECKS COMPLETED
+November 4, 2026. Git status was clean before this step. Registered the
+new universities app; existing account/authentication behavior is unchanged.
+
+Models and relationships:
+- University has a unique name and is_active=True by default.
+- UniversityEmailDomain belongs to one University with PROTECT deletion
+  behavior. Its unique domain is lowercased and outer whitespace trimmed
+  during validation and ordinary saves. Django's DomainNameValidator checks
+  syntax; @ and remaining whitespace are rejected. It defaults active.
+- UniversityMembership belongs to one user (OneToOneField referencing
+  settings.AUTH_USER_MODEL) and one University (PROTECT). Deleting a user
+  cascades to that user's membership; deleting a referenced university is
+  protected. A university may have multiple domains and memberships.
+- University email uses the existing user manager's normalization policy:
+  trim outer whitespace and lowercase the whole email. A PostgreSQL unique
+  constraint on LOWER(university_email) prevents case-insensitive duplicates,
+  including writes that bypass ordinary save normalization.
+- Membership full_clean()/admin validation requires an exact approved active
+  domain belonging to the selected active university. Parent domains,
+  subdomains, and arbitrary suffix matches are not accepted automatically.
+  Ordinary membership save() normalizes email but, following Django's model
+  convention, does not invoke full_clean(); future non-admin write paths must
+  call validation. QuerySet bulk writes also bypass model save hooks.
+- Membership email_verified=False and verified_at=NULL are independent of
+  the login email's verification state. current_student_confirmed and
+  age_18_or_older_confirmed are separate booleans, both default False.
+  eligibility_confirmed_at defaults NULL; created_at/updated_at are automatic.
+  No birth dates are collected. No automatic verification or eligibility
+  timestamp updates, token flow, or login eligibility changes were added.
+
+All three models are registered in Django admin with useful lists, related
+searches, and active/status/university filters. Membership email_verified,
+verified_at, eligibility_confirmed_at, created_at, and updated_at are read-only.
+Verified membership identity fields are also read-only to prevent assigning
+an existing verification to a different user, university, or email through
+admin. University email ownership must eventually be verified through tokens;
+admin does not provide a manual ownership-verification action.
+
+Initial planned institution (documentation only):
+- William Paterson University
+- Exact approved student email domain: student.wpunj.edu
+No university/domain/membership development records were populated, and
+there is no seed/data migration. This entry records the planned institution,
+not an independently verified domain-ownership or enrollment assertion.
+
+Commands actually run from backend/:
+pipenv run python manage.py makemigrations universities
+pipenv run python manage.py check
+pipenv run python manage.py migrate --plan
+pipenv run python manage.py test accounts universities
+pipenv run python manage.py test universities
+pipenv run python manage.py makemigrations --check --dry-run
+pipenv run python manage.py check
+
+Actual results:
+- Generated and inspected universities/migrations/0001_initial.py. It has
+  a swappable dependency on AUTH_USER_MODEL and three CreateModel operations,
+  including the protected foreign keys, one-to-one user relationship, default
+  flags, timestamps, domain validator, and LOWER email uniqueness constraint.
+- migrate --plan lists only universities.0001_initial as pending, creating
+  University, UniversityEmailDomain, and UniversityMembership. No development
+  migrations were applied; no model/schema changes outside this app were made.
+- All 88 accounts/universities tests passed in 38.077 seconds (OK), comprising
+  73 existing accounts tests and 15 new universities tests.
+- After a final cross-field validation-message adjustment for admin read-only
+  fields, all 15 universities tests passed again in 0.494 seconds (OK).
+- Tests cover defaults, independent login verification, relationships,
+  protected deletion, one membership per user, normalized domain uniqueness,
+  domain/email syntax, email normalization, PostgreSQL case-insensitive email
+  uniqueness via a bulk write, exact-domain matching, wrong university,
+  inactive university/domain rejection, and admin verification restrictions.
+- Django created and destroyed separate test databases; migrations were
+  applied only there. No normal development data was populated by tests.
+- Migration drift check: No changes detected. System checks reported no
+  issues (0 silenced). git diff --check passed.
+
+Pending: separately authorize/apply universities.0001_initial before using
+these admin models against the development database; institution population
+and university-email token verification are future work. No endpoints, email
+delivery, dependencies, registration/login changes, staging, commits, or
+pushes were added or performed. No .env contents were read or displayed.
