@@ -1,3 +1,5 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import AppLink from './AppLink.jsx'
 import './Header.css'
 
 const navigationItems = [
@@ -7,44 +9,122 @@ const navigationItems = [
   { id: 'teach', label: 'Become a tutor' },
 ]
 
-function Header({ activePage, onNavigate }) {
+const mobileNavigationItems = [
+  { id: 'browse', label: 'Courses' },
+  { id: 'tutors', label: 'Find a tutor' },
+  { id: 'sessions', label: 'My sessions' },
+]
+
+function NavigationIcon({ page }) {
   return (
-    <header className="site-header">
-      <div className="header-inner">
-        <button
-          className="brand"
-          type="button"
-          aria-label="StudyCircle home"
-          onClick={() => onNavigate('tutors')}
-        >
-          <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m3 9 9-4 9 4-9 4-9-4Z" />
-              <path d="M7 11v5c3 2 7 2 10 0v-5M21 9v6" />
-            </svg>
-          </span>
-          <span className="brand-wordmark">study<span>circle</span></span>
-        </button>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {page === 'browse' ? (
+        <><path d="M12 5v15M3 4.5c3-.7 6-.4 9 1.5 3-1.9 6-2.2 9-1.5V19c-3-.7-6-.4-9 1.5-3-1.9-6-2.2-9-1.5V4.5Z" /></>
+      ) : page === 'sessions' ? (
+        <><rect x="4" y="5" width="16" height="16" rx="2" /><path d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4" /></>
+      ) : (
+        <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>
+      )}
+    </svg>
+  )
+}
 
-        <nav className="main-navigation" aria-label="Main navigation">
-          {navigationItems.map((item) => (
-            <button
-              key={item.id}
-              className="navigation-link"
-              type="button"
-              aria-current={activePage === item.id ? 'page' : undefined}
-              onClick={() => onNavigate(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
+function Header({ activePage, onNavigate, hrefForPage, motion }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuId = useId()
+  const motionId = useId()
+  const motionHintId = useId()
+  const motionHint = motion.preference === 'reduce' ? 'Subject pictures stay still.'
+    : motion.systemReduced ? 'Your device setting keeps subject pictures still.' : 'Subject pictures move automatically.'
+  const menuRef = useRef(null)
+  const menuTriggerRef = useRef(null)
 
-        <span className="profile-avatar" role="img" aria-label="Sam's initials">
-          SB
-        </span>
-      </div>
-    </header>
+  useEffect(() => {
+    if (!menuOpen) return
+    const mobileLayout = window.matchMedia('(max-width: 760px)')
+    function handleOutsidePointer(event) {
+      if (!menuRef.current?.contains(event.target)) setMenuOpen(false)
+    }
+    function handleEscape(event) {
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+        menuTriggerRef.current?.focus()
+      }
+    }
+    function handleLayoutChange() {
+      if (!mobileLayout.matches) setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', handleOutsidePointer)
+    document.addEventListener('keydown', handleEscape)
+    mobileLayout.addEventListener('change', handleLayoutChange)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointer)
+      document.removeEventListener('keydown', handleEscape)
+      mobileLayout.removeEventListener('change', handleLayoutChange)
+    }
+  }, [menuOpen])
+
+  function navigateTo(page) {
+    setMenuOpen(false)
+    onNavigate(page)
+  }
+
+  return (
+    <>
+      <header className="site-header">
+        <div className="header-inner">
+          <AppLink className="brand" href={hrefForPage('tutors')} data-focus-key="home" aria-label="StudyCircle home" onNavigate={() => navigateTo('tutors')}>
+            <span className="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m3 9 9-4 9 4-9 4-9-4Z" />
+                <path d="M7 11v5c3 2 7 2 10 0v-5M21 9v6" />
+              </svg>
+            </span>
+            <span className="brand-wordmark">study<span>circle</span></span>
+          </AppLink>
+
+          <nav className="main-navigation" aria-label="Main navigation">
+            {navigationItems.map((item) => (
+              <AppLink key={item.id} className="navigation-link" href={hrefForPage(item.id)} data-focus-key={`nav-desktop-${item.id}`} aria-current={activePage === item.id ? 'page' : undefined} onNavigate={() => navigateTo(item.id)}>
+                {item.label}
+              </AppLink>
+            ))}
+          </nav>
+
+          <div className="header-actions">
+            <span className="profile-avatar" role="img" aria-label="Sam's initials">SB</span>
+            <div className="mobile-header-menu" ref={menuRef} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false) }}>
+              <button className="mobile-menu-trigger" ref={menuTriggerRef} type="button" aria-label="Site menu" title="Site menu" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuOpen((open) => !open)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                  <path d={menuOpen ? 'm6 6 12 12M18 6 6 18' : 'M5 6h14M5 12h14M5 18h14'} />
+                </svg>
+              </button>
+              <div className="mobile-menu-panel" id={menuId} hidden={!menuOpen}>
+                <AppLink className="mobile-menu-link" href={hrefForPage('teach')} data-focus-key="nav-menu-teach" aria-current={activePage === 'teach' ? 'page' : undefined} onNavigate={() => navigateTo('teach')}>Become a tutor</AppLink>
+                <section className="motion-preferences" aria-labelledby={motionId + '-heading'}>
+                  <h2 id={motionId + '-heading'}>Preferences</h2>
+                  <label htmlFor={motionId}>Motion</label>
+                  <select id={motionId} value={motion.preference} onChange={(event) => motion.changePreference(event.target.value)} aria-describedby={motionHintId}>
+                    <option value="system">Use device setting</option>
+                    <option value="reduce">Reduce motion</option>
+                  </select>
+                  <p id={motionHintId} className="motion-preference-hint" role="status">{motionHint} {motion.storageAvailable ? 'Changes are saved on this browser.' : 'Your choice applies until you refresh this page.'}</p>
+                </section>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <nav className="mobile-bottom-navigation" aria-label="Mobile navigation">
+        {mobileNavigationItems.map((item) => (
+          <AppLink className="mobile-navigation-link" key={item.id} href={hrefForPage(item.id)} data-focus-key={`nav-mobile-${item.id}`} aria-current={activePage === item.id ? 'page' : undefined} onNavigate={() => navigateTo(item.id)}>
+            <span className="mobile-navigation-icon"><NavigationIcon page={item.id} /></span>
+            <span>{item.label}</span>
+          </AppLink>
+        ))}
+      </nav>
+    </>
   )
 }
 

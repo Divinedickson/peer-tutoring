@@ -42,3 +42,11 @@ textarea:focus-visible {
   outline: 3px solid var(--color-brand);
   outline-offset: 4px;
 }
+
+
+:root[data-reduced-motion='true'] *,
+:root[data-reduced-motion='true'] *::before,
+:root[data-reduced-motion='true'] *::after {
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

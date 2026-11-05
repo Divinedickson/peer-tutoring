@@ -33,7 +33,7 @@ function SubjectHero() {
       </div>
 
       <div className="subject-hero-copy">
-        <div className="hero-eyebrow">Free peer tutoring</div>
+        <div className="hero-eyebrow">Peer tutoring</div>
         <h1 id="page-title">Make it make sense.<br /><em>Learn with a peer.</em></h1>
         <p>College lessons. Practical questions.<br />A little guidance goes a long way.</p>
       </div>
