@@ -1,0 +1,457 @@
+# Engineering walkthrough
+
+This guide explains the code in this repository as inspected on November 6, 2026. Read it alongside [setup_commands.txt](setup_commands.txt), which records commands, historical checkpoints, test outcomes, and user-confirmed manual checks. Earlier checkpoints describe earlier behavior; later entries may supersede them. This guide describes the current implementation, without changing that history.
+
+The project aims to provide free peer tutoring. The current eligibility policy is **self-declared student, age 18 or older**. The university models store those two declarations separately; there is no birth-date collection or independent enrollment check. There is also no university-membership eligibility gate in registration or JWT login yet. Today's JWT login rule is an active account with a verified **login email**.
+
+The backend implements registration, login-email verification, JWT authentication, and university models/admin. The React frontend implements a tutor-search demonstration with local sample data. University-email token verification, membership APIs, and a connected tutoring/booking backend remain future work.
+
+## 1. Project structure, dependencies, and environment variables
+
+Start with [README.md](../README.md), [backend/Pipfile](../backend/Pipfile), [backend/Pipfile.lock](../backend/Pipfile.lock), and [backend/config/settings.py](../backend/config/settings.py).
+
+| Location | What it does |
+| --- | --- |
+| `backend/manage.py` | Runs Django commands such as checks, tests, and migration inspection. |
+| `backend/config/` | Project settings, root URL routing, and server entry points. |
+| `backend/accounts/` | Users, registration, verification emails, JWT endpoints, and tests. |
+| `backend/universities/` | Universities, approved domains, memberships, admin, and tests. |
+| `frontend/` | React/Vite interface and its separate JavaScript dependency files. |
+| `compose.yaml` | Runs the local PostgreSQL service. Django itself runs on the host. |
+| `docs/` | This explanation and the command/result history. |
+
+Pipenv keeps backend Python packages in a project environment instead of installing them globally. `Pipfile` expresses requested dependencies; `Pipfile.lock` records exact resolved versions and package hashes. `pipenv run` runs a command inside that environment. The local `.venv/` directory is ignored by Git.
+
+An excerpt from `backend/Pipfile`:
+
+```toml
+django = "<5.3,>=5.2"
+djangorestframework = "*"
+psycopg = {extras = ["binary"], version = "*"}
+djangorestframework-simplejwt = "==5.5.1"
+```
+
+The Python requirement is 3.13.5. The inspected lockfile pins Django 5.2.19, Django REST Framework (DRF) 3.18.3, Psycopg 3.3.6, and Simple JWT 5.5.1. Django supplies the web framework and database layer; DRF supplies API request/response handling and serializers; Psycopg connects Python to PostgreSQL; Simple JWT supplies token primitives and blacklist models. PyJWT 2.15.1 is a transitive dependency used by Simple JWT. A transitive dependency is a package required by another package.
+
+For example, run this from `backend/` to ask Django to inspect its configuration:
+
+```powershell
+pipenv run python manage.py check
+```
+
+Pipenv normally loads the private local `.env` into the process environment. Django reads variable names from `os.environ`; it does not embed their secret values in source code:
+
+```python
+SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
+```
+
+| Variable | Purpose |
+| --- | --- |
+| `DJANGO_SECRET_KEY` | Django signing secret; Simple JWT's current default signing key uses that same Django secret. |
+| `POSTGRES_DB` | Database name. |
+| `POSTGRES_USER` | Database account name. |
+| `POSTGRES_PASSWORD` | Database authentication secret. |
+| `POSTGRES_HOST` | Address Django connects to. Local host access uses `127.0.0.1`. |
+| `POSTGRES_PORT` | Port Django connects to. Local host access uses `5433`. |
+
+Use the repository's `.env.example` as a setup template and enter private values locally. [.gitignore](../.gitignore) excludes real environment files. Do not print them, copy them into documentation, or commit them. `DEBUG=True` and the existing `ALLOWED_HOSTS` configuration are development settings; production configuration is unfinished.
+
+The frontend has a separate dependency system: [frontend/package.json](../frontend/package.json) declares React/Vite and scripts, while `package-lock.json` locks JavaScript dependencies. In [App.jsx](../frontend/src/App.jsx), data comes from repository files:
+
+```javascript
+import { courses, popularCourses } from './data/courses.js'
+import { tutors } from './data/tutors.js'
+```
+
+React's `useState()` stores filter/navigation state and triggers rendering when that state changes. [tutorSearch.js](../frontend/src/utils/tutorSearch.js) matches courses, tutors, and topics locally. [TutorCard.jsx](../frontend/src/components/TutorCard.jsx) expands sample session availability. This is implemented interface behavior, but it does not fetch real tutors, authenticate against Django, or book database-backed sessions. Other navigation panels are introductory placeholders.
+
+## 2. PostgreSQL, Docker, volumes, and migrations
+
+[compose.yaml](../compose.yaml) defines a `db` service using PostgreSQL 17:
+
+```yaml
+ports:
+  - "127.0.0.1:5433:5432"
+volumes:
+  - postgres_data:/var/lib/postgresql/data
+```
+
+Read the port mapping from left to right: bind to the host's loopback address on port **5433**, then forward to PostgreSQL's port **5432** inside the container. That is why Django, running on the host, connects to `127.0.0.1:5433`. The loopback bind keeps this published database port local to the machine. The health check uses PostgreSQL's `pg_isready` command to test whether the service is accepting connections.
+
+A container is a running service; a volume holds persistent data separately from that service. The named `postgres_data` volume survives normal container stops. Compose may prefix its actual Docker name with the project name. Deleting the volume, including through `docker compose down -v`, destroys the database data. PostgreSQL's initialization variables create the database/account when a fresh volume is initialized; editing those values later does not change existing database credentials.
+
+The following are reference commands from the project root, not actions performed while writing this guide:
+
+```powershell
+docker compose --env-file backend/.env config --quiet
+docker compose --env-file backend/.env up -d db
+docker compose --env-file backend/.env ps db
+docker compose --env-file backend/.env stop db
+```
+
+`config --quiet` checks Compose configuration without displaying expanded values. Start the service before database-backed Django operations; stopping it preserves the volume.
+
+Django's object-relational mapper (ORM) lets Python models represent database rows. A migration records how to create or change the schema—the tables, columns, relationships, and constraints. These are different operations:
+
+| Command, from `backend/` | Effect |
+| --- | --- |
+| `pipenv run python manage.py makemigrations universities` | Generates migration files from model changes. Does not apply schema changes. |
+| `pipenv run python manage.py migrate --plan` | Reads migration history and shows pending operations. Does not apply them. |
+| `pipenv run python manage.py migrate` | Applies pending migrations to the selected database. This is a separate deliberate action. |
+
+[accounts/migrations/0001_initial.py](../backend/accounts/migrations/0001_initial.py) creates the custom user. [universities/migrations/0001_initial.py](../backend/universities/migrations/0001_initial.py) creates three university-related models. Its `migrations.swappable_dependency(settings.AUTH_USER_MODEL)` ensures the configured user model exists before the membership relationship is created. Simple JWT ships its blacklist migrations inside the installed package.
+
+The latest recorded state in `setup_commands.txt` says the user applied all 12 blacklist migrations on November 4; university migration `0001_initial` was generated/reviewed and remained pending at the next checkpoint. It contains no institution seed data. Those are recorded results, not a live inspection of today's database. No development migration was applied for this walkthrough.
+
+## 3. The custom User, manager, password hashing, forms, and admin
+
+[accounts/models.py](../backend/accounts/models.py) defines the project's account identity:
+
+```python
+class User(AbstractUser):
+    username = None
+    email = models.EmailField(unique=True)
+    email_verified = models.BooleanField(default=False)
+
+    USERNAME_FIELD = "email"
+    REQUIRED_FIELDS = []
+```
+
+`AbstractUser` supplies Django's existing password, permissions, active/staff flags, names, and authentication helpers. Setting `username=None` removes the inherited username field. `USERNAME_FIELD` tells Django that email is the login identifier; `AUTH_USER_MODEL = "accounts.User"` connects the framework to this model. `get_user_model()` retrieves that configured class without hardcoding it everywhere.
+
+The manager, `UserManager`, is the object behind `User.objects`. It centralizes account creation and email lookup. Our override normalizes the **whole email** to lowercase and strips outer whitespace:
+
+```python
+return super().normalize_email(email.strip()).lower() if email else ""
+```
+
+`super()` delegates to the parent class. Django's base manager normalizes the domain portion; our final `.lower()` deliberately extends that policy to the complete address. `get_by_natural_key()` normalizes before delegating to the inherited lookup. Django's default authentication backend calls that lookup, so login accepts casing differences and outer whitespace.
+
+Inside `create_user()`, the important sequence is:
+
+```python
+user = self.model(email=email, **extra_fields)
+user.set_password(password)
+user.save(using=self._db)
+```
+
+`self.model` is the user class attached to this manager. `set_password()` is inherited from Django: it creates a salted, one-way password hash in memory; it does not save the row itself. `save()` persists the row, and `using=self._db` respects the manager's database selection. Login uses inherited `check_password()` through `authenticate()` to compare an incoming value with the stored hash. Password checking is different from password-strength validation, which registration performs separately. No password values or hashes belong in API responses or this guide.
+
+`create_user()` defaults ordinary users to non-staff/non-superuser. `create_superuser()` requires both admin flags to be true. The user model's `save()` also normalizes email, while the database unique field prevents duplicate stored email values. Direct bulk updates bypass that Python save hook; this login-email field does not have the separate `LOWER()` database constraint used for university emails.
+
+[accounts/forms.py](../backend/accounts/forms.py) adapts Django's admin forms:
+
+```python
+class UserCreationForm(BaseUserCreationForm):
+    class Meta:
+        model = User
+        fields = ("email", "first_name", "last_name")
+```
+
+The inherited creation form supplies password-entry/confirmation fields, validation, and password hashing during save; those are not ordinary model fields listed in `Meta.fields`. The inherited change form handles existing user editing without treating the stored hash as a new plain password. These forms are for Django admin, while DRF serializers handle API input.
+
+[accounts/admin.py](../backend/accounts/admin.py) subclasses Django's `UserAdmin`, preserving its permission-management tools while changing fieldsets, searches, and creation fields for email-based users. `@admin.register(User)` makes the model available at `/admin/`. Login-email `email_verified` is currently editable there. University membership verification fields have a different, read-only admin policy explained below. The admin still uses Django's normal staff/session authentication; the API's verified-email JWT rule does not replace admin login.
+
+## 4. Models, serializers, views, and URL routing
+
+These layers have different jobs:
+
+| Layer | Project example | Responsibility |
+| --- | --- | --- |
+| Model | `accounts/models.py` | Persistent fields, relationships, database operations, and model rules. |
+| Serializer | `accounts/serializers.py` | Validate API input and choose public output fields. |
+| View | `accounts/views.py`, `accounts/jwt_views.py` | Handle an HTTP request and coordinate validation, authentication, database work, and response status. |
+| URL configuration | `config/urls.py`, `accounts/urls.py` | Map a path to its view. |
+
+For example, the root configuration includes the accounts routes under one prefix:
+
+```python
+path('api/accounts/', include('accounts.urls')),
+```
+
+Inside [accounts/urls.py](../backend/accounts/urls.py):
+
+```python
+path("register/", RegisterView.as_view(), name="register"),
+```
+
+The two pieces produce `/api/accounts/register/`. Inherited `as_view()` turns a view class into the callable Django's router expects. DRF dispatches the request to a method such as `get()` or `post()`, and its `Response` is rendered as JSON under the normal API configuration. The `name` and `app_name="accounts"` let code and tests use `reverse("accounts:register")` instead of repeating path strings. `/admin/` remains a separate root route.
+
+| Method and path | Implemented result |
+| --- | --- |
+| `POST /api/accounts/register/` | Create an unverified user; 201 with public fields. |
+| `POST /api/accounts/verify-email/` | Validate the login-email token and mark that email verified; 200. |
+| `GET /api/accounts/csrf/` | Supply CSRF JSON token and cookie. |
+| `POST /api/accounts/login/` | Check credentials and issue access JSON plus refresh cookie. |
+| `POST /api/accounts/refresh/` | Rotate refresh cookie and return new access JSON. |
+| `POST /api/accounts/logout/` | Revoke refresh and clear its cookie; 204 with valid CSRF. |
+| `GET /api/accounts/me/` | Return the authenticated user's public fields. |
+
+The output serializer is intentionally smaller than the user model:
+
+```python
+fields = ("id", "email", "first_name", "last_name", "email_verified")
+read_only_fields = fields
+```
+
+`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. There are no university API routes or tutoring/session backend routes yet.
+
+## 5. Registration: request to database to response
+
+Follow [RegisterView](../backend/accounts/views.py), [RegisterSerializer](../backend/accounts/serializers.py), and [UserManager](../backend/accounts/models.py) in that order.
+
+1. A client sends JSON containing email, first and last name, and the two password input fields. The view is public (`AllowAny`) and does not attempt bearer authentication.
+2. `RegisterView` inherits DRF's `CreateAPIView`. Its inherited `post()` calls our overridden `create()` method. Inherited `get_serializer()` constructs the configured serializer and supplies context such as the request.
+3. `serializer.is_valid(raise_exception=True)` runs declared field checks, then `validate_email()`, then the cross-field `validate()`. Invalid input becomes a controlled HTTP 400 response.
+4. Email is normalized and checked for duplicates. The two password inputs must match. Django's configured similarity, minimum-length, common-password, and numeric-password validators check strength. A temporary, unsaved user supplies names/email for similarity checking.
+5. Our `perform_create()` calls `serializer.save()`. This inherited serializer method calls `create(validated_data)` for a new object, then stores the returned instance as `serializer.instance`.
+6. The serializer removes the confirmation field and delegates persistence to the user manager:
+
+   ```python
+   validated_data.pop("password_confirm")
+   return User.objects.create_user(**validated_data)
+   ```
+
+7. The manager hashes the password and saves to PostgreSQL. The database unique email field is a final safeguard beyond the serializer's friendly duplicate check.
+8. The view schedules the verification email, serializes the saved instance with the public response serializer, and returns HTTP 201.
+
+The response contains exactly `id`, `email`, `first_name`, `last_name`, and `email_verified`; the last remains false. Password input fields are write-only, password whitespace is preserved, and privileged flags supplied by a client do not become validated creation arguments. Registration does not create a login session, return JWTs, require a university domain, or collect the student/age declarations yet.
+
+## 6. Login-email verification: signing, expiration, and updates
+
+[accounts/tokens.py](../backend/accounts/tokens.py) creates timestamped signed data containing only the saved user's ID and normalized login email. The dedicated salt separates this use of Django signing from other purposes. A salt is a context label, not another secret key.
+
+Signing detects modification; it does **not** encrypt the payload or prove student status. Someone holding the value may read its payload, so it contains no password or other secret. The signing key comes from Django configuration. The current expiration setting is 86,400 seconds (24 hours).
+
+The validation helper uses the matching salt and maximum age:
+
+```python
+payload = signing.loads(
+    token,
+    salt=REGISTRATION_EMAIL_VERIFICATION_SALT,
+    max_age=settings.EMAIL_VERIFICATION_TIMEOUT_SECONDS,
+)
+```
+
+Django's `signing.loads()` checks integrity and age before returning decoded data. The helper then checks the exact payload structure, ID type/range, current database user, matching normalized email, active status, and unverified state. Tampered, expired, malformed, missing-user, changed-email, inactive, or already-verified cases produce the same controlled verification error. Calling this helper alone does not modify the account.
+
+`VerifyEmailSerializer` accepts a required token string without silently stripping whitespace. Its `validate()` calls the helper and passes the resulting user to `VerifyEmailView`. The view performs a conditional database update:
+
+```python
+updated = type(user).objects.filter(
+    pk=user.pk, email=user.email, is_active=True, email_verified=False
+).update(email_verified=True)
+```
+
+`filter()` builds a database query; `update()` executes an SQL update and returns the number of matching rows. It bypasses model `save()`. Rechecking the conditions in that update prevents concurrent token reuse from succeeding twice. Zero updated rows produces a controlled 400 error; success produces 200. A later reuse fails because the user is already verified. This verifies the login email only; it does not change university membership or log the user in.
+
+## 7. Console email, on_commit(), and delivery failures
+
+[accounts/emails.py](../backend/accounts/emails.py) builds the verification message and calls Django's `send_mail()`. [settings.py](../backend/config/settings.py) selects the console email backend, so the message appears in the Django server terminal rather than reaching a real inbox. The message supplies expiration and submission instructions; there is no frontend verification page yet.
+
+In [RegisterView.perform_create()](../backend/accounts/views.py):
+
+```python
+user = serializer.save()
+transaction.on_commit(lambda: safely_send_registration_verification_email(user))
+```
+
+The `lambda` creates a small callback to run later. Inherited transaction machinery runs `on_commit()` callbacks only after the surrounding transaction commits; rollback discards them. With no active transaction, Django runs the callback immediately, after the already-completed user save. This avoids sending a message for a registration that rolls back.
+
+This is synchronous post-commit delivery, not a background queue. The request can still wait for delivery. The safe wrapper catches delivery exceptions and logs only a generic message, avoiding exception details that might contain message contents. Because the account is already committed, delivery failure does not undo it or deliberately turn successful registration into an unhandled error. Automatic resend/retry, SMTP delivery, and a worker queue are not implemented.
+
+Console output contains sensitive verification material during local use. Keep it private; do not paste server output or verification values into reports. The automated email tests use an in-memory backend, not real email delivery.
+
+## 8. JWT login, cookies, refresh rotation, logout, /me/, and CSRF
+
+Read [accounts/jwt_views.py](../backend/accounts/jwt_views.py), [accounts/authentication.py](../backend/accounts/authentication.py), and [settings.py](../backend/config/settings.py) together. A JSON Web Token (JWT) is signed data with claims such as identity, token type, and expiration. Like the email-verification payload, it should not be treated as encrypted storage.
+
+### Login and access authentication
+
+Login validates its input, normalizes email with the manager, and calls Django's `authenticate()`. The default Django backend finds the user through `get_by_natural_key()` and calls inherited `check_password()`. Our additional API rule is:
+
+```python
+def eligible_user(user):
+    return user is not None and user.is_active and user.email_verified
+```
+
+Despite the helper's name, this is currently **account-authentication eligibility**, not the university/student/age policy. It does not inspect `UniversityMembership`. Django's general backend and admin do not acquire this additional verified-email rule.
+
+Successful login calls Simple JWT's `RefreshToken.for_user(user)`, which builds a refresh token and records it as outstanding because the blacklist app is enabled. Its `access_token` property creates the shorter-lived access token. Login returns 200 JSON with `access` and `user`, plus a refresh cookie. The public user object has the same five fields used at registration. Invalid credentials or inactive/unverified users receive a generic 401 response; malformed input receives 400.
+
+Access JWTs last **5 minutes** and are presented in the `Authorization` header using the Bearer scheme. `VerifiedJWTAuthentication` inherits Simple JWT's signature/type/expiration validation and database user lookup. Its overridden `get_user()` rechecks active and login-email-verified status after lookup. This is database-backed authentication, not Simple JWT's stateless `TokenUser` mode. Revoking a user's active/verified status therefore blocks later access even before token expiry.
+
+`MeView` uses `IsAuthenticated` and returns only the public user fields. `IsAuthenticated` is a DRF permission check after authentication resolves the user. Missing or invalid bearer authentication yields 401; a refresh cookie by itself cannot authenticate `/me/`. The global API setting selects the JWT authenticator, while public registration, verification, and cookie-action views explicitly opt out of bearer authentication.
+
+### Refresh cookie and rotation
+
+The cookie helper uses these actual settings:
+
+```python
+path=COOKIE_PATH, domain=None, httponly=True,
+secure=not settings.DEBUG, samesite="Lax",
+```
+
+`COOKIE_PATH` is `/api/accounts/`; the cookie name is `refresh_token`. No `Domain` attribute means host-only. `HttpOnly` prevents normal browser JavaScript from reading it, though the browser still sends it on matching requests. `SameSite=Lax` restricts some cross-site sending but does not replace CSRF validation. `Secure` requires HTTPS when `DEBUG=False`, while development permits HTTP. Its lifetime is **7 days**.
+
+Refresh credentials are accepted **only from the cookie**. A refresh value in JSON or an Authorization header does not substitute for it. The refresh endpoint validates the token, locks its outstanding-token row inside `transaction.atomic()`, rechecks the blacklist after obtaining the lock, and reloads the user to check active/verified status. `atomic()` commits the enclosed database work together or rolls it back on failure. `select_for_update()` locks the selected row until that transaction finishes, serializing reuse of the same refresh credential.
+
+It then uses the installed Simple JWT `TokenRefreshSerializer`. Calling its inherited `is_valid()` invokes package validation and the configured rotation behavior:
+
+```python
+"ROTATE_REFRESH_TOKENS": True,
+"BLACKLIST_AFTER_ROTATION": True,
+```
+
+The package blacklists the old refresh, assigns a new token identifier and timestamps, and records the rotated refresh as outstanding. Our view takes the new refresh out of the serializer result and puts it only in the cookie. JSON contains only the new `access` value. The seven-day refresh expiration is renewed on rotation; no separate absolute session-age limit is implemented. Old refresh credentials are rejected after successful rotation. Invalid refresh credentials receive a controlled 401 error.
+
+The blacklist is stored in PostgreSQL using Simple JWT's `OutstandingToken` and `BlacklistedToken` models. Outstanding means issued/recorded, not necessarily revoked. Blacklisting prevents later refresh use; it is not a list checked for every access token.
+
+### Logout and response caching
+
+Logout revokes a valid supplied refresh and expires the host-only cookie using the matching path and flags. With valid CSRF, missing, invalid, expired, or already-revoked refresh credentials still produce 204 and cookie clearing. A JSON body cannot substitute for the cookie here either.
+
+**An already-issued access token survives logout until its five-minute expiration**, provided the database user remains eligible. Logout does not delete the user or change login-email verification. Immediate revocation of every issued access token is not implemented.
+
+All five new authentication endpoints derive from `AuthenticationResponseView`. Its overridden `finalize_response()` first lets DRF prepare the response, then adds `Cache-Control: no-store`, including controlled errors. The endpoints restrict themselves to their intended GET or POST method. Registration and verification use their existing separate view classes.
+
+### CSRF protects the cookie actions
+
+Cross-site request forgery (CSRF) matters because browsers can attach cookies automatically. A malicious page should not be able to submit a successful login, refresh, or logout on someone else's behalf. `GET /csrf/` calls Django's `get_token()`, returning `csrfToken` in JSON and causing the CSRF middleware to set its cookie.
+
+Each cookie-action view explicitly enforces Django CSRF validation, even for anonymous requests:
+
+```python
+check = CSRFCheck(lambda request: None)
+check.process_request(request)
+if check.process_view(request, None, (), {}):
+    raise PermissionDenied("CSRF validation failed.")
+```
+
+`CSRFCheck` uses Django's checks but returns a failure reason to DRF. Its inherited `process_request()` prepares cookie state and `process_view()` validates the cookie/header and origin/referer rules. We invoke it explicitly because DRF's `APIView` is exempt from normal middleware view enforcement; relying on session authentication would miss anonymous cookie actions. `initial()` is the hook that runs before the handler; our override performs CSRF checks and then calls DRF's inherited initialization. Invalid or missing CSRF produces 403 before credential processing. The check is not disabled in production or in the dedicated security tests.
+
+Login calls `rotate_token(request)` to replace the CSRF secret. Fetch `/csrf/` again afterward before refresh/logout. The CSRF token is a separate value with a different purpose from either JWT or the login-email verification token.
+
+Production work remains: deployment `DEBUG`/host configuration, HTTPS/proxy handling, secure CSRF/session cookies, trusted origins, any necessary credentialed CORS, signing-key management, abuse controls, and scheduling expired blacklist-record cleanup. The current host-only refresh cookie and its issuance/deletion settings must stay aligned. Passing local tests does not establish full Simple JWT compatibility with DRF 3.18.3 or production readiness.
+
+## 9. Universities, membership constraints, and model validation
+
+[universities/models.py](../backend/universities/models.py), [universities/admin.py](../backend/universities/admin.py), and the [initial migration](../backend/universities/migrations/0001_initial.py) define the university portion without adding API endpoints.
+
+```text
+University 1 ---- many UniversityEmailDomain
+University 1 ---- many UniversityMembership
+User       1 ---- 0 or 1 UniversityMembership
+```
+
+`University` has a unique name and an active flag defaulting true. A `UniversityEmailDomain` belongs to one university and has a unique domain and active flag. Both the domain-to-university and membership-to-university foreign keys use `PROTECT`, so Django refuses to delete a referenced university. The membership's user link uses `OneToOneField(settings.AUTH_USER_MODEL, ...)`: the database permits at most one membership per user. Deleting a user cascades to that membership.
+
+A membership stores a separate university email. It follows the same whole-email lowercase/outer-trim policy as login email. Its database constraint is stronger than Python normalization alone:
+
+```python
+models.UniqueConstraint(Lower("university_email"), name="unique_university_email_ci")
+```
+
+PostgreSQL compares the lowercased expression for uniqueness, so a differently cased duplicate is rejected even when a bulk write bypasses `save()`. The test deliberately exercises that bypass. Unique university names and stored domains use their declared `unique=True` database fields; domain ordinary saves normalize first, but bulk updates do not automatically run that normalization.
+
+Domain syntax is checked using Django's `DomainNameValidator`; ordinary domain saves also run field validation and `clean()`. Outer whitespace is removed, letters are lowercased, and `@` or remaining whitespace is invalid. Membership validation extracts the part after `@` and uses an exact database equality check:
+
+```python
+UniversityEmailDomain.objects.filter(
+    university_id=self.university_id, university__is_active=True,
+    domain=domain, is_active=True,
+).exists()
+```
+
+The selected university and approved domain must both be active. Matching never uses an arbitrary suffix: approval of `student.wpunj.edu` does not automatically approve a child subdomain, its parent domain, or a longer attacker-controlled domain ending in something else. **William Paterson University** and **`student.wpunj.edu`** are the planned initial institution/domain in the project history; there is no seed migration or recorded development population. This is a project plan, not an independent enrollment or domain-ownership assertion.
+
+The membership's status fields represent separate facts:
+
+| Field | Default and meaning |
+| --- | --- |
+| `email_verified` | False; ownership of the university email, separate from `User.email_verified`. |
+| `verified_at` | Null until a future university-email verification flow sets it. |
+| `current_student_confirmed` | False; the student's self-declaration of current student status. |
+| `age_18_or_older_confirmed` | False; a separate self-declaration of age 18+. No birth date is collected. |
+| `eligibility_confirmed_at` | Null; no automatic confirmation workflow currently sets it. |
+| `created_at`, `updated_at` | Automatic timestamps for ordinary model saves. |
+
+Neither confirmation boolean proves enrollment or age independently. The models can store the current **self-declared student, age 18+** policy, but no membership submission API or policy enforcement in login has been built. Login-email verification, university-email ownership, and student/age declarations must not be confused.
+
+### full_clean() is different from save()
+
+Inherited `Model.full_clean()` runs field validation, `clean()`, uniqueness checks, and constraint validation. Our `clean_fields()` normalizes before field checks, and `clean()` checks the active university/domain relationship. Normal Django admin model forms invoke model validation as part of form processing.
+
+An ordinary `Model.save()` does **not** automatically call `full_clean()`. Our membership override normalizes and delegates to inherited persistence, without running the active-domain rule. A future non-admin writer must therefore validate before saving:
+
+```python
+membership.full_clean()
+membership.save()
+```
+
+This is an illustrative call sequence, not code that populates development data. Database uniqueness and relationship constraints still apply during save, but the cross-table active-domain rule is Python validation rather than a database constraint. Bulk operations and `QuerySet.update()` bypass custom save methods; `update()` also does not automatically refresh an `auto_now` timestamp.
+
+The domain model intentionally does more on ordinary save: it normalizes, checks domain field syntax, and calls `clean()` before persistence. That still is not equivalent to running every `full_clean()` stage. The distinction is important when adding future write paths.
+
+Admin lists, searches, and filters expose each model, while `list_select_related` retrieves related rows efficiently for the list. Membership verification/status timestamps are read-only:
+
+```python
+readonly_fields = ("email_verified", "verified_at", "eligibility_confirmed_at",
+                   "created_at", "updated_at")
+```
+
+`get_readonly_fields()` extends the inherited admin configuration: once verified, the membership's user, university, and university email also become read-only, preventing reassignment of a verification through admin. Ownership verification must eventually use tokens; no university verification-token generator, email delivery, or verification endpoint exists yet.
+
+## 10. Automated tests and manual Insomnia checks
+
+The backend tests serve different purposes from clicking through a local API client:
+
+| Evidence | What it establishes | What it does not establish |
+| --- | --- | --- |
+| Automated tests | Repeatable expected behavior and failure cases in isolated fixtures. | Real inbox delivery, every deployment setting, or complete package compatibility. |
+| Django system check | Framework configuration consistency. | Full endpoint behavior or whether every development migration has been applied. |
+| Migration plan | Operations needed for the database inspected at that moment. | Successful application of those operations. |
+| Manual Insomnia run | The tested request/cookie flow works in that local environment. | Untested cases or a substitute for regression/security tests. |
+
+[accounts/tests.py](../backend/accounts/tests.py) tests user creation/authentication, registration, signing, verification, and email callbacks. [accounts/tests_jwt.py](../backend/accounts/tests_jwt.py) tests JWT endpoints, eligibility rechecks, token reuse/revocation, cookie flags, method restrictions, and CSRF. [universities/tests.py](../backend/universities/tests.py) tests relationships, defaults, normalization, exact-domain matching, database constraints, and admin restrictions.
+
+The inherited Django `TestCase` and DRF `APITestCase` provide database isolation, assertions, and HTTP clients. The test runner creates a **separate test database**, applies migrations there, and destroys it afterward. Applying migrations there does not apply them to the normal development database. PostgreSQL must be reachable and the configured database account must be able to create that test database.
+
+Relevant reference commands, from `backend/`:
+
+```powershell
+pipenv run python manage.py test accounts universities
+pipenv run python manage.py check
+pipenv run python manage.py makemigrations --check --dry-run
+pipenv run python manage.py migrate --plan
+```
+
+The email tests use an in-memory outbox. `captureOnCommitCallbacks(execute=True)` captures and runs callbacks because ordinary `TestCase` transaction isolation would otherwise prevent a normal commit during the test. Signing-expiration tests mock time instead of sleeping. `refresh_from_db()` reloads rows so assertions check persisted state, not a stale Python object. `transaction.atomic()` lets a test expect a database integrity error without leaving the outer test transaction unusable.
+
+The JWT test client explicitly enables CSRF enforcement:
+
+```python
+self.client = APIClient(enforce_csrf_checks=True)
+```
+
+This matters because test clients normally relax CSRF checks. These tests show that missing cookies/headers, invalid headers, and untrusted origins fail, while valid CSRF succeeds for all three cookie POST actions.
+
+The latest recorded combined run in `setup_commands.txt` passed **88 tests** on November 4 (73 accounts plus 15 universities). A final universities-only run passed all 15 again after a validation-message adjustment. These are historical results inspected for this documentation task, not a new test run performed for the guide.
+
+### Manual local flow in Insomnia
+
+Use one consistent host, such as `http://127.0.0.1:8000`, and keep Insomnia's cookie jar enabled. Do not mix that hostname with `localhost`, because host-only cookies are scoped to the host that set them. Enter private input locally; never publish request exports, cookie jars, server console messages, or token values.
+
+1. Register an unused local test account through `POST /api/accounts/register/`, with authentication set to None and JSON input. Expect 201 and an unverified public user. This creates real development data.
+2. Read the console verification instructions privately and submit the value through `POST /api/accounts/verify-email/`. Expect 200; the account is still not logged in.
+3. `GET /api/accounts/csrf/` with authentication None. Keep its cookie and use the returned `csrfToken` as the `X-CSRFToken` header.
+4. `POST /api/accounts/login/` with JSON credentials entered locally, authentication None, the cookie jar, and that CSRF header. Expect access/user JSON and a refresh cookie.
+5. Fetch `/csrf/` again after successful login, because login rotates the secret. Use this fresh header for later cookie actions.
+6. `GET /api/accounts/me/` using the access value in Insomnia's Bearer authentication control. Expect exactly the five public user fields.
+7. `POST /api/accounts/refresh/` with authentication None, an empty JSON body, the cookie jar, and valid `X-CSRFToken`. Expect access JSON and automatic replacement of the refresh cookie. Use the new access value for later protected requests.
+8. `POST /api/accounts/logout/` with authentication None, the cookie jar, and valid CSRF. Expect 204 and cookie removal. Refresh afterward should fail; an existing access token can still work until expiry while the account remains eligible.
+9. As a separate security check, missing/invalid CSRF should yield 403 for login, refresh, and logout—even without a logged-in user. Restore valid CSRF afterward. Invalid access authentication for `/me/` should yield 401.
+
+The recorded user confirmations are narrower than that complete checklist: registration through automatic console email to successful verification was confirmed November 3. On November 4, `/me/` returned the correct authenticated user, refresh returned 200, logout returned 204, and refresh after logout returned the controlled error; its HTTP status was not reported. The remaining manual checks are instructions, not additional confirmed results. University admin testing/population and university-email ownership verification are not recorded as completed.
+
+When extending this project, trace a feature through its URL, view, serializer, model/manager, database constraint, and test. That makes it easier to see which layer enforces a rule—and which planned rule has not yet been connected.

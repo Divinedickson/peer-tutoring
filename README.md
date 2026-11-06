@@ -20,6 +20,10 @@ Provide free peer tutoring through individual and group sessions.
 - `frontend/`: React user interface.
 - `docs/`: Project requirements, database design, and supporting documentation.
 
+## Engineering guide
+
+Read the [engineering walkthrough](docs/engineering_walkthrough.md) for a beginner-friendly explanation of the implemented backend, frontend boundary, authentication flows, university models, and testing.
+
 ## Progress
 
 Requirements and initial database design are completed; implementation setup is beginning.
