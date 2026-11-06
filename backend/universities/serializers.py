@@ -8,6 +8,10 @@ from rest_framework import serializers
 from .models import University, UniversityMembership
 
 
+class UniversityVerificationSerializer(serializers.Serializer):
+    token = serializers.CharField(write_only=True, allow_blank=False, trim_whitespace=False)
+
+
 class RequiredConfirmationField(serializers.BooleanField):
     def to_internal_value(self, data):
         if data is not True:

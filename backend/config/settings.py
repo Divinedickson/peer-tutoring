@@ -70,6 +70,7 @@ SIMPLE_JWT = {
     "USER_AUTHENTICATION_RULE": "accounts.authentication.eligible_user",
 }
 EMAIL_VERIFICATION_TIMEOUT_SECONDS = 86400
+UNIVERSITY_EMAIL_VERIFICATION_TIMEOUT_SECONDS = 86400
 
 # Local development: messages appear in the server console, not real inboxes.
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"

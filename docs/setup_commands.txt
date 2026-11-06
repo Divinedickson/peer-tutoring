@@ -1065,3 +1065,105 @@ No model changes, migration generation/application in development, dependency
 installation, frontend changes, registration/login behavior changes, Git
 staging, commits, or pushes were performed. No .env contents, credentials,
 cookies, signing keys, or actual tokens were displayed in reports.
+
+28. UNIVERSITY-EMAIL VERIFICATION - AUTOMATED CHECKS COMPLETED
+November 6, 2026. Git status was clean before this step. Existing university
+models/API, registration verification, JWT authentication, email helper, and
+tests were inspected. Registration/login and membership submission behavior
+were preserved; creating a membership still sends no email automatically.
+
+New authenticated POST routes:
+- /api/universities/membership/send-verification/
+- /api/universities/membership/verify-email/
+Both require VerifiedJWTAuthentication and IsAuthenticated, accept only POST,
+and set Cache-Control: no-store. Active/verified login-email eligibility is
+still enforced by the existing JWT authenticator. No cookie/session auth or
+login-policy changes were introduced.
+
+Sending uses only request.user's saved membership and university email,
+ignoring user/recipient values in the request body. Missing/already-verified
+membership, inactive user/university/domain, unapproved exact domain, or false
+student/age declarations are rejected. Success is 200 with a simple message;
+the token is never returned in JSON. The existing local console backend is
+used, so instructions appear privately in the Django terminal rather than a
+real inbox. Delivery exceptions or zero delivery return a generic 503 error,
+without logging tokens, message contents, exception details, or credentials.
+
+universities/tokens.py signs only membership ID, user ID, university ID,
+and normalized university email, using the dedicated salt
+universities.membership-email-verification. The new setting
+UNIVERSITY_EMAIL_VERIFICATION_TIMEOUT_SECONDS is 86400 (24 hours).
+Signing provides integrity and expiration, not encryption. Registration and
+university-purpose values fail validation in the opposite flow.
+
+Verification accepts a required nonblank token string without trimming.
+Signature, age, exact payload structure/types/ranges, membership/email/
+university binding, current ownership, active user/university/domain, both
+declarations, and unverified state are rechecked. Invalid/missing/malformed/
+expired/reused/wrong-owner values produce the same controlled 400 response;
+JWT failures are still 401 before handler validation.
+Inside transaction.atomic(), membership, user, approved domain, and university
+rows are locked/revalidated before a conditional update. Success sets only
+membership email_verified=True, verified_at, and updated_at using server time
+and returns 200 with a simple message. Concurrent reuse cannot succeed twice.
+User.email_verified is unchanged and no login tokens are issued.
+Resending while still eligible/unverified is possible within the throttle;
+there is no latest-token nonce. Earlier unexpired messages are not revoked
+solely by resend; successful verification rejects all subsequent reuse.
+
+Scoped throttles in universities/throttles.py:
+- university_verification_send: 3/hour per authenticated user.
+- university_verification_verify: 20/hour per authenticated user.
+Excess requests return 429 with retry timing. Validation/delivery failures
+count once they reach the throttle. Scopes/users have independent quotas.
+The default local-memory cache is per process and resets on restart; workers
+do not share quotas, and DRF's cache counters are non-atomic. This is a local
+development limit, not complete production abuse protection. A reviewed shared
+cache/rate-limit deployment strategy and secret-free monitoring remain pending.
+
+Commands actually run from backend/:
+pipenv run python manage.py test accounts universities
+pipenv run python manage.py check
+
+Actual results:
+- All 125 accounts/universities tests passed in 62.269 seconds (OK), including
+  21 new university-verification tests. Django created/destroyed its separate
+  PostgreSQL test database and applied migrations only there.
+- In-memory email tests cover saved university recipient, no token response,
+  sending rejection cases, authentication/ownership, valid verification and
+  server time, expiry boundary without sleeping, tampering/malformed payloads,
+  changed email/university/owner, missing membership, inactive eligibility,
+  cross-purpose signing rejection, reuse, independent scoped throttling,
+  exception/zero-delivery failures, and unchanged login-email verification.
+- A TransactionTestCase issues two requests using independent PostgreSQL
+  connections; exactly one returns 200 and one 400, with one verified record.
+- Test system checks and the standalone Django check found no issues
+  (0 silenced). git diff --check passed.
+
+MANUAL INSOMNIA UNIVERSITY-EMAIL VERIFICATION: USER-CONFIRMED RESULTS.
+- University-email verification returned the success message.
+- Membership GET showed email_verified=True and verified_at populated.
+- Reusing the token after renewing authentication returned
+  "Invalid or expired university email verification token."
+These results were reported by the user, not independently observed by Codex.
+HTTP statuses were not explicitly reported for these checks and are not
+claimed here. No personal email addresses, credentials, or tokens are recorded.
+
+Manual instructions for reference (expected statuses are not reported results):
+With an eligible unverified saved membership and its owner's current access
+JWT in Bearer authentication, POST an empty JSON body to send-verification/.
+Expect 200 and privately inspect the console message addressed to the saved
+university email. Submit its private value in the token field to verify-email/
+using the same owner's Bearer authentication. Expect 200, then GET membership
+to check university verification and server timestamp. Login-email state must
+stay unchanged. Reuse/resend after verification should return 400. Additional
+ownership, invalid/expired value, authentication, and rate-limit checks remain
+pending unless specifically confirmed above. Full instructions are in
+engineering_walkthrough.md. Other manual checks are not claimed complete.
+
+No model changes, migrations generated/applied in development, dependencies
+installed, Docker commands, frontend changes, email-change flow, frontend
+links, Git staging, commits, or pushes were performed. No .env contents,
+personal email addresses, credentials, cookie values, signing keys, or actual
+tokens were included in reports. Real inbox delivery and production controls
+remain future work.

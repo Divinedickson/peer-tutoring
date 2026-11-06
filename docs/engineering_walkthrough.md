@@ -4,7 +4,7 @@ This guide explains the code in this repository as inspected on November 6, 2026
 
 The project aims to provide free peer tutoring. The current eligibility policy is **self-declared student, age 18 or older**. The university models store those two declarations separately; there is no birth-date collection or independent enrollment check. There is also no university-membership eligibility gate in registration or JWT login yet. Today's JWT login rule is an active account with a verified **login email**.
 
-The backend implements registration, login-email verification, JWT authentication, university models/admin, and authenticated membership submission/retrieval. The React frontend implements a tutor-search demonstration with local sample data. University-email token verification, membership editing/deletion, and a connected tutoring/booking backend remain future work.
+The backend implements registration, login-email verification, JWT authentication, university models/admin, authenticated membership submission/retrieval, and university-email verification through the console backend. The React frontend implements a tutor-search demonstration with local sample data. Membership editing/deletion, frontend verification links, production email delivery, and a connected tutoring/booking backend remain future work.
 
 ## 1. Project structure, dependencies, and environment variables
 
@@ -188,6 +188,8 @@ The two pieces produce `/api/accounts/register/`. Inherited `as_view()` turns a 
 | `GET /api/accounts/me/` | Return the authenticated user's public fields. |
 | `GET /api/universities/membership/` | Return only the current user's membership, or 404. |
 | `POST /api/universities/membership/` | Create the current user's membership after validation; 201. |
+| `POST /api/universities/membership/send-verification/` | Send university-email verification instructions to the owner's saved university email; 200. |
+| `POST /api/universities/membership/verify-email/` | Verify the owner's university email using the signed value; 200. |
 
 The output serializer is intentionally smaller than the user model:
 
@@ -372,7 +374,7 @@ The membership's status fields represent separate facts:
 | Field | Default and meaning |
 | --- | --- |
 | `email_verified` | False; ownership of the university email, separate from `User.email_verified`. |
-| `verified_at` | Null until a future university-email verification flow sets it. |
+| `verified_at` | Null initially; successful university-email verification sets it using server time. |
 | `current_student_confirmed` | False; the student's self-declaration of current student status. |
 | `age_18_or_older_confirmed` | False; a separate self-declaration of age 18+. No birth date is collected. |
 | `eligibility_confirmed_at` | Model default is null; membership POST sets it using server time after both confirmations are supplied as true. |
@@ -426,7 +428,34 @@ except IntegrityError:
 
 The handler after `except` returns a controlled serializer error (400), without SQL details. Catching outside that inner block allows rollback to complete before returning; if a caller already has an outer transaction, its connection remains usable. No update or overwrite is attempted when a duplicate membership/email exists.
 
-Successful creation returns 201. The read-only response serializer exposes exactly `id`, `university`, `university_email`, `email_verified`, `verified_at`, both confirmation fields, `eligibility_confirmed_at`, `created_at`, and `updated_at`. It omits the user relation and unrelated account information. GET uses the same output shape. There is no list-all, edit, or delete operation; authenticated PUT/PATCH/DELETE requests return 405. Manual creation/retrieval and expired-access rejection are user-confirmed below; other manual failure checks and university-email ownership verification remain pending.
+Successful creation returns 201. The read-only response serializer exposes exactly `id`, `university`, `university_email`, `email_verified`, `verified_at`, both confirmation fields, `eligibility_confirmed_at`, `created_at`, and `updated_at`. It omits the user relation and unrelated account information. GET uses the same output shape. There is no list-all, edit, or delete operation; authenticated PUT/PATCH/DELETE requests return 405. Manual creation/retrieval, expired-access rejection, university-email verification, and reuse rejection after renewing authentication are user-confirmed below; other manual failure checks remain pending.
+
+### University-email verification for an existing membership
+
+The two new POST routes use the same `VerifiedJWTAuthentication` and `IsAuthenticated` rules as membership submission. Both require an access JWT for the membership owner; neither uses cookie authentication or changes the JWT login policy. Their base view adds `Cache-Control: no-store`, including controlled error responses. No models, migrations, or dependencies were needed.
+
+[universities/tokens.py](../backend/universities/tokens.py) signs exactly four values: membership ID, user ID, university ID, and normalized university email. It uses the dedicated salt `universities.membership-email-verification` and `UNIVERSITY_EMAIL_VERIFICATION_TIMEOUT_SECONDS = 86400` in [settings.py](../backend/config/settings.py). Signing includes a timestamp, detects tampering, and expires after 24 hours; it does not encrypt the payload. A registration-email token fails university verification, and a university token fails registration verification, because the signing contexts differ.
+
+For sending, [SendMembershipVerificationView](../backend/universities/views.py) finds only `request.user`'s saved membership. It ignores recipient/user values in the request body. It rejects missing/already-verified membership, inactive user/university/domain, unapproved exact domains, and missing student/age confirmations. The existing JWT rule also requires a verified login email.
+
+[universities/emails.py](../backend/universities/emails.py) generates the signed value and calls Django's `send_mail()` with the **saved university email**, not the login email. The existing console backend prints instructions privately in the Django server terminal; no real inbox or frontend link is used. Success returns only a simple message, never the token. Exceptions or a zero delivery count produce a generic 503 response without logging exception details, tokens, message contents, or credentials. Sending changes no verification fields. Membership creation still does not automatically send anything.
+
+For verification, the client sends JSON with a required nonblank `token` string. `UniversityVerificationSerializer` preserves whitespace, so adding spaces invalidates the value rather than silently repairing it. The helper checks signature/expiry, exact payload shape and ID ranges, ownership, the current membership/university/email binding, current active user, active university, exact active approved domain, both declarations, and unverified status. Malformed/missing input and invalid/expired/reused/wrong-owner tokens all return the same controlled 400 message without internal details. Missing or invalid JWT authentication is still rejected first with 401.
+
+The handler validates inside a database transaction:
+
+```python
+with transaction.atomic():
+    membership = validate_university_verification_token(
+        serializer.validated_data["token"], request.user, lock=True,
+    )
+```
+
+With `lock=True`, the helper locks the membership and rechecks eligibility using locked user, approved-domain, and university rows. It then conditionally updates the still-unverified owner's membership, setting `email_verified=True`, `verified_at`, and `updated_at` with server time. These locks prevent two concurrent requests from verifying the same membership twice. A second request sees verified status and fails. Success is 200 with a simple message; no login tokens are issued, and `User.email_verified` and all other membership details remain unchanged.
+
+The ordinary validation helper is non-mutating; the view performs the update. Resending is allowed only while the membership is eligible and unverified. There is no stored latest-token nonce: sending again does not independently revoke an earlier unexpired message; successful verification invalidates all of that membership's values through its verified state. An email/university/owner change invalidates the bound value while those details differ. No email-change operation was added.
+
+[universities/throttles.py](../backend/universities/throttles.py) subclasses DRF's `ScopedRateThrottle`: the send scope permits **3 requests/hour/user**, and the verify scope **20 requests/hour/user**. The inherited throttle keys the cache by scope plus authenticated user ID. Attempts reaching the throttle count even if later validation or delivery fails. Exceeding a scope returns 429 with retry timing; one scope/user does not consume another's quota. The current default local-memory cache is process-local, resets on restart, and is not shared among workers; DRF's counters are non-atomic and can admit extra concurrent requests. These limits are local development controls, not production-grade abuse protection. Production needs a reviewed shared-cache/rate-limit strategy and monitoring without secret-bearing logs.
 
 ### full_clean() is different from save()
 
@@ -450,7 +479,7 @@ readonly_fields = ("email_verified", "verified_at", "eligibility_confirmed_at",
                    "created_at", "updated_at")
 ```
 
-`get_readonly_fields()` extends the inherited admin configuration: once verified, the membership's user, university, and university email also become read-only, preventing reassignment of a verification through admin. Ownership verification must eventually use tokens; no university verification-token generator, email delivery, or verification endpoint exists yet.
+`get_readonly_fields()` extends the inherited admin configuration: once verified, the membership's user, university, and university email also become read-only, preventing reassignment of a verification through admin. The university-email token endpoints now perform ownership verification; the admin still cannot manually set its verification fields.
 
 ## 10. Automated tests and manual Insomnia checks
 
@@ -486,7 +515,7 @@ self.client = APIClient(enforce_csrf_checks=True)
 
 This matters because test clients normally relax CSRF checks. These tests show that missing cookies/headers, invalid headers, and untrusted origins fail, while valid CSRF succeeds for all three cookie POST actions.
 
-The original model/admin combined run passed 88 tests on November 4, followed by a 15-test universities rerun after a validation-message adjustment. The membership API implementation run passed **104 tests** (73 accounts, 15 university model/admin, and 16 membership API tests) in 73.961 seconds; the separate test database was destroyed afterward and Django's system check passed. Results and commands are recorded in `setup_commands.txt`; these automated results do not claim manual API testing is complete.
+The original model/admin combined run passed 88 tests on November 4, followed by a 15-test universities rerun after a validation-message adjustment. Membership submission/retrieval passed 104 tests. The university-email verification implementation passed **125 tests** (the existing 104 plus 21 new verification tests) in 62.269 seconds; the separate test database was destroyed afterward and Django's system check passed. [tests_verification.py](../backend/universities/tests_verification.py) uses Django's in-memory email backend, mocks time for expiry, clears test throttle cache state, and uses separate PostgreSQL connections for concurrent verification: exactly one request succeeds. Tests also cover recipient, ownership, payload binding, token-purpose separation, eligibility changes, reuse, throttling, delivery failure, and unchanged login-email state. These automated results do not claim manual university-email verification is complete.
 
 ### Manual local flow in Insomnia
 
@@ -512,6 +541,25 @@ On November 6, the user confirmed these manual membership results:
 - University email remained **unverified**, with `verified_at` **null**.
 - An expired access token was rejected; retrieval succeeded after obtaining a fresh access token. The rejection's HTTP status was not reported.
 
-These are user-reported results, not checks independently observed by Codex. No personal email addresses, credentials, or token values are included. Other manual membership failure checks and university-email ownership verification remain pending.
+The user subsequently confirmed these manual university-email verification results:
+
+- University-email verification returned the success message.
+- Membership GET showed `email_verified=True` and `verified_at` populated.
+- Reusing the token after renewing authentication returned "Invalid or expired university email verification token."
+
+HTTP statuses were not explicitly reported for these three checks; none are claimed. The earlier unverified membership result above describes the state before successful verification. These are user-reported results, not checks independently observed by Codex. No personal email addresses, credentials, or token values are included. Other manual membership and verification failure checks remain pending.
+
+### Manual university-email verification checklist in Insomnia
+
+This is the reference checklist. Expected HTTP statuses below describe implementation behavior, not unreported manual results. Only the specific outcomes confirmed above are marked complete.
+
+1. Use the existing owner's valid access JWT as Bearer authentication. The saved membership must be unverified and have both declarations true, with an active university and exact approved active domain.
+2. POST an empty JSON object to `/api/universities/membership/send-verification/`. Expect 200 and a simple success message. Privately inspect the Django terminal message; its recipient must be the saved university email. No token should appear in the API response.
+3. POST JSON with the private value in the `token` field to `/api/universities/membership/verify-email/`, with the same owner's Bearer authentication. Preserve the value exactly. Expect 200 and a simple success message.
+4. GET `/api/universities/membership/` to confirm university `email_verified=true` and a non-null `verified_at`. GET `/api/accounts/me/` to confirm login-email verification has not changed.
+5. Reuse the value or try sending after verification: expect 400. Verify invalid/tampered/whitespace values and a registration-purpose value fail consistently. Use a different eligible authenticated owner to check ownership rejection; missing/invalid access authentication should fail with 401. Obtain a fresh access JWT through the existing flow if needed.
+6. With a separate eligible unverified test membership, repeated sends beyond 3/hour and verification attempts beyond 20/hour should return 429. Respect the retry interval; do not disable throttling for manual testing.
+
+Checklist items not specifically confirmed above remain pending. Keep console output, recipient addresses, cookie jars, credentials, and signed values private. Real inbox delivery, frontend links, email-change flows, and membership edit/delete operations remain future work.
 
 When extending this project, trace a feature through its URL, view, serializer, model/manager, database constraint, and test. That makes it easier to see which layer enforces a rule—and which planned rule has not yet been connected.
