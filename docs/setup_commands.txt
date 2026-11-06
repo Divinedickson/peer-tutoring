@@ -979,3 +979,89 @@ these admin models against the development database; institution population
 and university-email token verification are future work. No endpoints, email
 delivery, dependencies, registration/login changes, staging, commits, or
 pushes were added or performed. No .env contents were read or displayed.
+
+27. UNIVERSITY MEMBERSHIP SUBMISSION AND RETRIEVAL - AUTOMATED CHECKS COMPLETED
+November 6, 2026. Existing models, JWT authentication, URL configuration,
+tests, and documentation were inspected. Git status was clean before this
+step; unrelated behavior and files were preserved.
+
+User-confirmed setup: William Paterson University (WPU) and student.wpunj.edu
+were added through Django admin. This records only that reported admin
+setup; no other manual membership checks are claimed complete. Development
+migration history was not independently inspected during this step. The
+earlier section 26 population-pending note is superseded by this confirmation.
+
+Implemented GET and POST /api/universities/membership/:
+- Both use the existing database-backed VerifiedJWTAuthentication and
+  IsAuthenticated. An active user with a verified login email must supply
+  an access JWT in the Bearer header. Missing/invalid authentication is 401.
+- GET looks up only request.user's membership, returns 200 with the public
+  membership fields, or 404 if absent. Client query parameters cannot select
+  another user. No membership list or arbitrary-user detail route exists.
+- POST accepts only university (ID), university_email,
+  current_student_confirmed, and age_18_or_older_confirmed. Both declarations
+  are required and must be JSON true; false, null, strings, and numbers fail.
+  The policy remains self-declared student, age 18+, without birth dates or
+  independent age/enrollment checks.
+- Owner is derived solely from request.user. Unknown fields, including user,
+  verification flags, and timestamps, are rejected with 400 rather than saved.
+- The submission serializer constructs the model with server time from
+  timezone.now() in eligibility_confirmed_at. It explicitly calls full_clean()
+  before save, applying existing normalization, email syntax, exact active
+  approved domain/university checks, one-to-one user uniqueness, and the
+  PostgreSQL LOWER(university_email) uniqueness constraint.
+- Existing membership or duplicate normalized university email returns a
+  controlled 400. Database IntegrityError during a competing insert is caught
+  outside an inner transaction.atomic() block, so the failed save is rolled
+  back before error handling and the caller's surrounding transaction remains
+  usable. SQL/exception details are not returned.
+- Successful POST returns 201. email_verified remains False and verified_at
+  remains NULL. No verification email is sent, and login-email verification
+  and existing registration/login rules are unchanged.
+- GET/POST output contains only id, university, university_email,
+  email_verified, verified_at, current_student_confirmed,
+  age_18_or_older_confirmed, eligibility_confirmed_at, created_at, updated_at.
+  It does not expose a selectable user relation or unrelated account fields.
+- PUT/PATCH/DELETE are not implemented and return 405 for authenticated users.
+  Existing admin and accounts routes remain in place.
+
+Commands actually run from backend/:
+pipenv run python manage.py test accounts universities
+pipenv run python manage.py check
+
+Actual results:
+- All 104 tests passed in 73.961 seconds (OK): 73 accounts tests, 15 university
+  model/admin tests, and 16 new membership API tests. Django created/destroyed
+  its separate test database; no tests wrote normal development memberships.
+- New tests cover creation/retrieval, missing membership, bearer authentication,
+  active/verified login-user rechecks, required inputs and strict confirmations,
+  invalid/nonexact domains, wrong/inactive institutions, inactive domains,
+  normalized duplicate email, duplicate membership, forbidden field injection,
+  current-user ownership isolation, server timestamps, no email delivery, and
+  unsupported edit/delete methods.
+- Two race tests insert a competing row after successful full_clean(), then
+  exercise the real PostgreSQL uniqueness failure during save. They verify
+  controlled 400 responses and successful queries afterward.
+- Test system checks and the standalone Django check reported no issues
+  (0 silenced). git diff --check passed.
+- Updated engineering_walkthrough.md with routes, request flow, permissions,
+  validation/persistence boundaries, ownership, constraints, and admin setup.
+
+User-confirmed manual membership results (November 6, 2026):
+- POST /api/universities/membership/ returned HTTP 201.
+- GET /api/universities/membership/ returned the same saved record.
+- Both eligibility confirmations were true.
+- University email remained unverified (email_verified=False), with
+  verified_at null.
+- An expired access token was rejected; retrieval succeeded after obtaining
+  a fresh access token. The rejection's HTTP status was not reported.
+These results were reported by the user, not independently observed by Codex.
+No personal email addresses, credentials, or token values are recorded here.
+
+Pending: other manual membership failure checks, university-email ownership
+token generation/verification and email delivery, and any future membership
+edit/delete flow. Only the specific manual results above are confirmed.
+No model changes, migration generation/application in development, dependency
+installation, frontend changes, registration/login behavior changes, Git
+staging, commits, or pushes were performed. No .env contents, credentials,
+cookies, signing keys, or actual tokens were displayed in reports.

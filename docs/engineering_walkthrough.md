@@ -4,7 +4,7 @@ This guide explains the code in this repository as inspected on November 6, 2026
 
 The project aims to provide free peer tutoring. The current eligibility policy is **self-declared student, age 18 or older**. The university models store those two declarations separately; there is no birth-date collection or independent enrollment check. There is also no university-membership eligibility gate in registration or JWT login yet. Today's JWT login rule is an active account with a verified **login email**.
 
-The backend implements registration, login-email verification, JWT authentication, and university models/admin. The React frontend implements a tutor-search demonstration with local sample data. University-email token verification, membership APIs, and a connected tutoring/booking backend remain future work.
+The backend implements registration, login-email verification, JWT authentication, university models/admin, and authenticated membership submission/retrieval. The React frontend implements a tutor-search demonstration with local sample data. University-email token verification, membership editing/deletion, and a connected tutoring/booking backend remain future work.
 
 ## 1. Project structure, dependencies, and environment variables
 
@@ -15,7 +15,7 @@ Start with [README.md](../README.md), [backend/Pipfile](../backend/Pipfile), [ba
 | `backend/manage.py` | Runs Django commands such as checks, tests, and migration inspection. |
 | `backend/config/` | Project settings, root URL routing, and server entry points. |
 | `backend/accounts/` | Users, registration, verification emails, JWT endpoints, and tests. |
-| `backend/universities/` | Universities, approved domains, memberships, admin, and tests. |
+| `backend/universities/` | Universities, approved domains, membership API, admin, and tests. |
 | `frontend/` | React/Vite interface and its separate JavaScript dependency files. |
 | `compose.yaml` | Runs the local PostgreSQL service. Django itself runs on the host. |
 | `docs/` | This explanation and the command/result history. |
@@ -101,7 +101,7 @@ Django's object-relational mapper (ORM) lets Python models represent database ro
 
 [accounts/migrations/0001_initial.py](../backend/accounts/migrations/0001_initial.py) creates the custom user. [universities/migrations/0001_initial.py](../backend/universities/migrations/0001_initial.py) creates three university-related models. Its `migrations.swappable_dependency(settings.AUTH_USER_MODEL)` ensures the configured user model exists before the membership relationship is created. Simple JWT ships its blacklist migrations inside the installed package.
 
-The latest recorded state in `setup_commands.txt` says the user applied all 12 blacklist migrations on November 4; university migration `0001_initial` was generated/reviewed and remained pending at the next checkpoint. It contains no institution seed data. Those are recorded results, not a live inspection of today's database. No development migration was applied for this walkthrough.
+The history in `setup_commands.txt` says the user applied all 12 blacklist migrations on November 4; university migration `0001_initial` was generated/reviewed and remained pending at the next checkpoint. The user has since confirmed that William Paterson University and `student.wpunj.edu` were added through admin. No seed migration exists. These are recorded user confirmations, not a live inspection of today's migration history. No model changes, new migrations, or development migration applications were needed for the membership endpoint.
 
 ## 3. The custom User, manager, password hashing, forms, and admin
 
@@ -186,6 +186,8 @@ The two pieces produce `/api/accounts/register/`. Inherited `as_view()` turns a 
 | `POST /api/accounts/refresh/` | Rotate refresh cookie and return new access JSON. |
 | `POST /api/accounts/logout/` | Revoke refresh and clear its cookie; 204 with valid CSRF. |
 | `GET /api/accounts/me/` | Return the authenticated user's public fields. |
+| `GET /api/universities/membership/` | Return only the current user's membership, or 404. |
+| `POST /api/universities/membership/` | Create the current user's membership after validation; 201. |
 
 The output serializer is intentionally smaller than the user model:
 
@@ -194,7 +196,7 @@ fields = ("id", "email", "first_name", "last_name", "email_verified")
 read_only_fields = fields
 ```
 
-`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. There are no university API routes or tutoring/session backend routes yet.
+`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. The university membership route uses separate submission/response serializers and is included under `api/universities/`; there are still no tutoring/session backend routes.
 
 ## 5. Registration: request to database to response
 
@@ -336,7 +338,7 @@ Production work remains: deployment `DEBUG`/host configuration, HTTPS/proxy hand
 
 ## 9. Universities, membership constraints, and model validation
 
-[universities/models.py](../backend/universities/models.py), [universities/admin.py](../backend/universities/admin.py), and the [initial migration](../backend/universities/migrations/0001_initial.py) define the university portion without adding API endpoints.
+[universities/models.py](../backend/universities/models.py), [universities/admin.py](../backend/universities/admin.py), and the [initial migration](../backend/universities/migrations/0001_initial.py) define the university data. [views.py](../backend/universities/views.py), [serializers.py](../backend/universities/serializers.py), and [urls.py](../backend/universities/urls.py) connect it to the membership endpoint described below.
 
 ```text
 University 1 ---- many UniversityEmailDomain
@@ -363,7 +365,7 @@ UniversityEmailDomain.objects.filter(
 ).exists()
 ```
 
-The selected university and approved domain must both be active. Matching never uses an arbitrary suffix: approval of `student.wpunj.edu` does not automatically approve a child subdomain, its parent domain, or a longer attacker-controlled domain ending in something else. **William Paterson University** and **`student.wpunj.edu`** are the planned initial institution/domain in the project history; there is no seed migration or recorded development population. This is a project plan, not an independent enrollment or domain-ownership assertion.
+The selected university and approved domain must both be active. Matching never uses an arbitrary suffix: approval of `student.wpunj.edu` does not automatically approve a child subdomain, its parent domain, or a longer attacker-controlled domain ending in something else. The user confirmed that **William Paterson University** and **`student.wpunj.edu`** were added through admin. This records that specific user-confirmed setup action, not independent proof of enrollment/domain ownership or completed manual membership API testing. There is no seed migration.
 
 The membership's status fields represent separate facts:
 
@@ -373,23 +375,71 @@ The membership's status fields represent separate facts:
 | `verified_at` | Null until a future university-email verification flow sets it. |
 | `current_student_confirmed` | False; the student's self-declaration of current student status. |
 | `age_18_or_older_confirmed` | False; a separate self-declaration of age 18+. No birth date is collected. |
-| `eligibility_confirmed_at` | Null; no automatic confirmation workflow currently sets it. |
+| `eligibility_confirmed_at` | Model default is null; membership POST sets it using server time after both confirmations are supplied as true. |
 | `created_at`, `updated_at` | Automatic timestamps for ordinary model saves. |
 
-Neither confirmation boolean proves enrollment or age independently. The models can store the current **self-declared student, age 18+** policy, but no membership submission API or policy enforcement in login has been built. Login-email verification, university-email ownership, and student/age declarations must not be confused.
+Neither confirmation boolean proves enrollment or age independently. Membership submission requires the current **self-declared student, age 18+** declarations, but membership eligibility is not a new condition on JWT login or registration. Login-email verification, university-email ownership, and student/age declarations must not be confused.
+
+### Membership submission and retrieval
+
+Both methods at `/api/universities/membership/` explicitly use the existing `VerifiedJWTAuthentication` and DRF `IsAuthenticated` permission. Supply the access JWT using Bearer authentication. The existing authenticator reloads the database user and checks active status and login-email verification; no session/refresh-cookie authentication is introduced here. Unlike login/refresh/logout, this endpoint authenticates with an explicit header rather than an automatically attached refresh cookie.
+
+GET scopes its database lookup to the authenticated user:
+
+```python
+membership = get_object_or_404(UniversityMembership, user=request.user)
+```
+
+Django's `get_object_or_404()` returns that row or raises a controlled HTTP 404. There is no membership ID in the route and no client-selectable user. Adding another user's ID to a query string cannot change the lookup. Success returns 200; absence returns 404. Missing/invalid bearer authentication returns 401 before either handler runs.
+
+POST accepts exactly four fields:
+
+| Input | Rule |
+| --- | --- |
+| `university` | ID of an existing University. Model validation also requires it to be active. |
+| `university_email` | Valid email syntax; normalized with the existing manager policy during model validation. |
+| `current_student_confirmed` | Required, and must be JSON `true`. |
+| `age_18_or_older_confirmed` | Required, and must be JSON `true`. |
+
+The custom confirmation field rejects false, null, strings, and numbers; a missing declaration cannot silently become a default. `PrimaryKeyRelatedField` resolves the university ID to a model instance. The submission serializer rejects unknown fields, including attempts to supply a user, verification flags, or timestamps.
+
+After inherited `is_valid()` checks the API fields, inherited serializer `save()` calls our `create()`. It checks for an existing membership and constructs a new instance from the four allowed inputs plus server-owned fields:
+
+```python
+membership = UniversityMembership(
+    user=user, **validated_data,
+    eligibility_confirmed_at=timezone.now(),
+    email_verified=False, verified_at=None,
+)
+```
+
+Here `user` comes only from `self.context["request"].user`. `timezone.now()` supplies server time, not a client timestamp. The serializer explicitly calls `membership.full_clean()` before persistence, so existing normalization, email syntax, exact active-domain approval, relationships, and uniqueness/constraint validation all run. A controlled 400 response handles validation failures. Membership submission does not verify university email, send email, or change the user's login-email verification.
+
+Validation and saving are separate steps: two requests might both validate before either writes. The one-to-one user constraint and PostgreSQL `LOWER(university_email)` unique constraint remain the final defenses. The save uses an inner transaction:
+
+```python
+try:
+    with transaction.atomic():
+        membership.save()
+except IntegrityError:
+```
+
+The handler after `except` returns a controlled serializer error (400), without SQL details. Catching outside that inner block allows rollback to complete before returning; if a caller already has an outer transaction, its connection remains usable. No update or overwrite is attempted when a duplicate membership/email exists.
+
+Successful creation returns 201. The read-only response serializer exposes exactly `id`, `university`, `university_email`, `email_verified`, `verified_at`, both confirmation fields, `eligibility_confirmed_at`, `created_at`, and `updated_at`. It omits the user relation and unrelated account information. GET uses the same output shape. There is no list-all, edit, or delete operation; authenticated PUT/PATCH/DELETE requests return 405. Manual creation/retrieval and expired-access rejection are user-confirmed below; other manual failure checks and university-email ownership verification remain pending.
 
 ### full_clean() is different from save()
 
 Inherited `Model.full_clean()` runs field validation, `clean()`, uniqueness checks, and constraint validation. Our `clean_fields()` normalizes before field checks, and `clean()` checks the active university/domain relationship. Normal Django admin model forms invoke model validation as part of form processing.
 
-An ordinary `Model.save()` does **not** automatically call `full_clean()`. Our membership override normalizes and delegates to inherited persistence, without running the active-domain rule. A future non-admin writer must therefore validate before saving:
+An ordinary `Model.save()` does **not** automatically call `full_clean()`. Our membership override normalizes and delegates to inherited persistence, without running the active-domain rule. The membership submission serializer explicitly validates before saving, and future non-admin write paths must do the same:
 
 ```python
 membership.full_clean()
 membership.save()
 ```
 
-This is an illustrative call sequence, not code that populates development data. Database uniqueness and relationship constraints still apply during save, but the cross-table active-domain rule is Python validation rather than a database constraint. Bulk operations and `QuerySet.update()` bypass custom save methods; `update()` also does not automatically refresh an `auto_now` timestamp.
+This illustrates the endpoint's validation/persistence order; writing the guide does not populate development data. Database uniqueness and relationship constraints still apply during save, but the cross-table active-domain rule is Python validation rather than a database constraint. Bulk operations and `QuerySet.update()` bypass custom save methods; `update()` also does not automatically refresh an `auto_now` timestamp.
 
 The domain model intentionally does more on ordinary save: it normalizes, checks domain field syntax, and calls `clean()` before persistence. That still is not equivalent to running every `full_clean()` stage. The distinction is important when adding future write paths.
 
@@ -413,7 +463,7 @@ The backend tests serve different purposes from clicking through a local API cli
 | Migration plan | Operations needed for the database inspected at that moment. | Successful application of those operations. |
 | Manual Insomnia run | The tested request/cookie flow works in that local environment. | Untested cases or a substitute for regression/security tests. |
 
-[accounts/tests.py](../backend/accounts/tests.py) tests user creation/authentication, registration, signing, verification, and email callbacks. [accounts/tests_jwt.py](../backend/accounts/tests_jwt.py) tests JWT endpoints, eligibility rechecks, token reuse/revocation, cookie flags, method restrictions, and CSRF. [universities/tests.py](../backend/universities/tests.py) tests relationships, defaults, normalization, exact-domain matching, database constraints, and admin restrictions.
+[accounts/tests.py](../backend/accounts/tests.py) tests user creation/authentication, registration, signing, verification, and email callbacks. [accounts/tests_jwt.py](../backend/accounts/tests_jwt.py) tests JWT endpoints, eligibility rechecks, token reuse/revocation, cookie flags, method restrictions, and CSRF. [universities/tests.py](../backend/universities/tests.py) tests relationships, defaults, normalization, exact-domain matching, database constraints, and admin restrictions. [universities/tests_api.py](../backend/universities/tests_api.py) adds authenticated submission/retrieval, ownership isolation, strict declarations, field-injection rejection, server timestamps, and uniqueness-race coverage. The race tests insert a competing row after model validation and let the real database constraint fail during save; a subsequent query checks that the surrounding transaction is still usable.
 
 The inherited Django `TestCase` and DRF `APITestCase` provide database isolation, assertions, and HTTP clients. The test runner creates a **separate test database**, applies migrations there, and destroys it afterward. Applying migrations there does not apply them to the normal development database. PostgreSQL must be reachable and the configured database account must be able to create that test database.
 
@@ -436,7 +486,7 @@ self.client = APIClient(enforce_csrf_checks=True)
 
 This matters because test clients normally relax CSRF checks. These tests show that missing cookies/headers, invalid headers, and untrusted origins fail, while valid CSRF succeeds for all three cookie POST actions.
 
-The latest recorded combined run in `setup_commands.txt` passed **88 tests** on November 4 (73 accounts plus 15 universities). A final universities-only run passed all 15 again after a validation-message adjustment. These are historical results inspected for this documentation task, not a new test run performed for the guide.
+The original model/admin combined run passed 88 tests on November 4, followed by a 15-test universities rerun after a validation-message adjustment. The membership API implementation run passed **104 tests** (73 accounts, 15 university model/admin, and 16 membership API tests) in 73.961 seconds; the separate test database was destroyed afterward and Django's system check passed. Results and commands are recorded in `setup_commands.txt`; these automated results do not claim manual API testing is complete.
 
 ### Manual local flow in Insomnia
 
@@ -452,6 +502,16 @@ Use one consistent host, such as `http://127.0.0.1:8000`, and keep Insomnia's co
 8. `POST /api/accounts/logout/` with authentication None, the cookie jar, and valid CSRF. Expect 204 and cookie removal. Refresh afterward should fail; an existing access token can still work until expiry while the account remains eligible.
 9. As a separate security check, missing/invalid CSRF should yield 403 for login, refresh, and logout—even without a logged-in user. Restore valid CSRF afterward. Invalid access authentication for `/me/` should yield 401.
 
-The recorded user confirmations are narrower than that complete checklist: registration through automatic console email to successful verification was confirmed November 3. On November 4, `/me/` returned the correct authenticated user, refresh returned 200, logout returned 204, and refresh after logout returned the controlled error; its HTTP status was not reported. The remaining manual checks are instructions, not additional confirmed results. University admin testing/population and university-email ownership verification are not recorded as completed.
+The recorded user confirmations are narrower than that complete checklist: registration through automatic console email to successful verification was confirmed November 3. On November 4, `/me/` returned the correct authenticated user, refresh returned 200, logout returned 204, and refresh after logout returned the controlled error; its HTTP status was not reported. The user also confirmed adding WPU and `student.wpunj.edu` through admin.
+
+On November 6, the user confirmed these manual membership results:
+
+- Membership POST returned **201**.
+- Membership GET returned the **same saved record**.
+- Both eligibility confirmations were **true**.
+- University email remained **unverified**, with `verified_at` **null**.
+- An expired access token was rejected; retrieval succeeded after obtaining a fresh access token. The rejection's HTTP status was not reported.
+
+These are user-reported results, not checks independently observed by Codex. No personal email addresses, credentials, or token values are included. Other manual membership failure checks and university-email ownership verification remain pending.
 
 When extending this project, trace a feature through its URL, view, serializer, model/manager, database constraint, and test. That makes it easier to see which layer enforces a rule—and which planned rule has not yet been connected.
