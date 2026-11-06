@@ -1167,3 +1167,133 @@ links, Git staging, commits, or pushes were performed. No .env contents,
 personal email addresses, credentials, cookie values, signing keys, or actual
 tokens were included in reports. Real inbox delivery and production controls
 remain future work.
+
+29. BACKEND COURSES AND TUTOR APPLICATIONS - AUTOMATED CHECKS COMPLETED
+November 6, 2026. Existing university models/eligibility, JWT authentication,
+API patterns, tests, and documentation were inspected. Initial Git status
+was clean. Registered the new tutoring app and preserved existing routes and
+registration/login/membership/verification behavior.
+
+Models and relationships:
+- Course belongs to University using PROTECT. It stores code, title,
+  is_active=True, created_at, updated_at. Ordinary save/validation trims and
+  uppercases code. A database uniqueness expression combines university with
+  UPPER(TRIM(code)), preventing normalized duplicates even through bulk writes.
+  Different universities can reuse a code.
+- TutorCourseApproval belongs to an applicant and course, with a database
+  unique user/course pair. It stores grade (B+, A-, A, A+), required nonblank
+  supporting_explanation, status pending/approved/rejected (default pending),
+  submitted_at, nullable reviewed_at/reviewed_by, and optional review_note.
+  Database checks also restrict grade/status values.
+- Applicant deletion cascades applications; referenced courses/universities
+  are protected. Reviewer deletion nulls reviewed_by while preserving the
+  application/review time. No global student/tutor role was added.
+- Grade/explanation are self-reported, not independently verified proof.
+  No transcript verification, file uploads, or enrollment/age investigation
+  was implemented. The eligibility policy is self-declared student, age 18+.
+
+Reusable universities/eligibility.py requires current database state:
+active user, verified login email, a membership with verified university
+email, both declarations, active university, and exact approved active domain.
+Optional university_id enforces membership at the course university.
+It does not trust JWT eligibility claims or stale Python objects. Its locking
+mode is used inside transactions during application creation/admin approval.
+The pre-verification helper remains separate because it requires an unverified
+university email; account/JWT/admin login rules were not changed.
+
+Endpoints:
+- GET /api/tutoring/courses/ requires existing Bearer JWT authentication and
+  IsAuthenticated, but not university membership. Lists active courses at
+  active universities with id, university, university_name, code, title.
+  Optional university ID filter uses ?university=<ID>; invalid IDs return 400,
+  unknown valid IDs return an empty list. Courses are read-only through API.
+- GET/POST /api/tutoring/applications/ also requires current university
+  eligibility. GET filters only request.user, ignoring client user selectors.
+  POST accepts only course, grade, supporting_explanation; ownership/status/
+  review/timestamp injection is rejected with 400.
+- POST locks/reloads the active course, rechecks locked eligibility and
+  matching university, constructs a server-owned pending application, calls
+  full_clean(), and saves. Success returns 201. Inactive/mismatched course,
+  invalid grade, blank explanation, or duplicate returns controlled 400.
+  Missing university eligibility returns 403; invalid/missing JWT returns 401.
+- A unique user/course constraint is the final duplicate defense. IntegrityError
+  is caught outside an inner atomic savepoint; failed requests roll back their
+  writes and do not leave the surrounding transaction unusable.
+- Responses include only id, course, grade, supporting_explanation, status,
+  submitted_at, reviewed_at, review_note. No editable owner/reviewer selector.
+  Editing/deleting/resubmitting is unavailable, including after rejection.
+  Tutoring responses use Cache-Control: no-store.
+
+Admin review:
+- Courses and applications have useful list/search/filter configuration.
+- Normal Django staff authentication and model change permission control
+  review. Submitted identity/evidence and server audit fields are read-only.
+  Reviewers can set approved/rejected status and review_note; save_model sets
+  request.user as reviewer and server time for each reviewed save.
+- Approval requires an active course and current matching university eligibility
+  in model form validation and again under database locks at save time.
+  Lost eligibility between validation/save rolls back and shows a controlled
+  admin message. No manual reviewer/timestamp injection is accepted.
+- Admin application creation/deletion and bulk actions are disabled; reviewed
+  records cannot be reset to pending. Historical approved rows are not
+  automatically revoked if eligibility later changes. Future tutoring actions
+  must recheck eligibility and course-specific approval; no such session or
+  booking privileges were implemented here. Trusted ORM/bulk writes can bypass
+  Python/admin policy; database uniqueness and grade/status checks still apply.
+
+Commands run from backend/:
+pipenv run python manage.py makemigrations tutoring
+pipenv run python manage.py check
+pipenv run python manage.py migrate --plan
+pipenv run python manage.py test
+pipenv run python manage.py test
+pipenv run python manage.py check
+pipenv run python manage.py makemigrations --check --dry-run
+
+Actual results:
+- Generated/reviewed tutoring/migrations/0001_initial.py, depending on the
+  universities initial migration and swappable AUTH_USER_MODEL. Six operations:
+  CreateModel Course, CreateModel TutorCourseApproval, and four constraints
+  (normalized course/university uniqueness, user/course uniqueness, grade,
+  status). No seed/data migration.
+- migrate --plan lists only tutoring.0001_initial. NOT applied to development.
+- Initial full run: 156 tests, one failed assertion in the simulated uniqueness
+  race fixture. The fixture's competing insert was inside the endpoint's outer
+  transaction, so it correctly rolled back on request failure. Corrected the
+  expectation and added a real two-connection concurrent submission test.
+- Final full backend run: all 157 tests passed in 87.032 seconds (OK), including
+  32 new tutoring model/API/admin/concurrency tests. Django created/destroyed
+  its separate PostgreSQL test database; migrations applied only there.
+- Coverage includes normalized/per-university code uniqueness, FK behavior,
+  valid grades/statuses, required explanation, defaults, eligibility rechecks,
+  exact domains, course filtering, ownership isolation/injection, duplicates,
+  admin permissions/audit fields, inactive/mismatched approval rejection,
+  eligibility changes after form validation, and disabled edit/resubmission.
+- Concurrent requests on independent database connections returned one 201
+  and one 400, with exactly one stored application. The simulated constraint
+  failure also verifies rollback and subsequent query success.
+- Django system checks found no issues (0 silenced). Migration drift check:
+  No changes detected. git diff --check passed.
+
+User-confirmed manual tutoring results:
+- tutoring.0001_initial was applied.
+- TEST101 was created under William Paterson University through admin.
+- An application was created through the API with pending status.
+- Admin approval changed its status to approved.
+- Application GET returned approved status, the review timestamp, and
+  the review note.
+These results were reported by the user, not independently observed by Codex.
+No HTTP statuses or reviewer identity are inferred from these confirmations.
+They supersede the earlier migration-pending checkpoint above. Codex did not
+seed development data during implementation; the course creation was the
+user-confirmed admin action described here.
+
+PENDING: manual course-list/filter testing and other application failure/
+ownership/eligibility checks. Course-list testing has NOT been confirmed.
+
+During implementation, Codex applied no development migrations and installed
+no dependencies. No Docker commands, frontend changes, sessions, bookings,
+notifications, upload handling, Git staging, commits, or pushes were performed.
+No .env contents, credentials,
+cookie values, signing keys, personal email addresses, or actual tokens were
+included in reports. Engineering walkthrough updated with the new flows.

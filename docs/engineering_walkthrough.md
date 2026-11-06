@@ -4,7 +4,7 @@ This guide explains the code in this repository as inspected on November 6, 2026
 
 The project aims to provide free peer tutoring. The current eligibility policy is **self-declared student, age 18 or older**. The university models store those two declarations separately; there is no birth-date collection or independent enrollment check. There is also no university-membership eligibility gate in registration or JWT login yet. Today's JWT login rule is an active account with a verified **login email**.
 
-The backend implements registration, login-email verification, JWT authentication, university models/admin, authenticated membership submission/retrieval, and university-email verification through the console backend. The React frontend implements a tutor-search demonstration with local sample data. Membership editing/deletion, frontend verification links, production email delivery, and a connected tutoring/booking backend remain future work.
+The backend implements registration, login-email verification, JWT authentication, university membership and email verification, courses, and tutor applications with admin review. The React frontend implements a tutor-search demonstration with local sample data; it is not connected to the new backend courses/applications. Membership editing/deletion, frontend verification links, production email delivery, sessions, and bookings remain future work.
 
 ## 1. Project structure, dependencies, and environment variables
 
@@ -16,6 +16,7 @@ Start with [README.md](../README.md), [backend/Pipfile](../backend/Pipfile), [ba
 | `backend/config/` | Project settings, root URL routing, and server entry points. |
 | `backend/accounts/` | Users, registration, verification emails, JWT endpoints, and tests. |
 | `backend/universities/` | Universities, approved domains, membership API, admin, and tests. |
+| `backend/tutoring/` | Courses, tutor applications, database constraints, API, admin review, and tests. |
 | `frontend/` | React/Vite interface and its separate JavaScript dependency files. |
 | `compose.yaml` | Runs the local PostgreSQL service. Django itself runs on the host. |
 | `docs/` | This explanation and the command/result history. |
@@ -190,6 +191,9 @@ The two pieces produce `/api/accounts/register/`. Inherited `as_view()` turns a 
 | `POST /api/universities/membership/` | Create the current user's membership after validation; 201. |
 | `POST /api/universities/membership/send-verification/` | Send university-email verification instructions to the owner's saved university email; 200. |
 | `POST /api/universities/membership/verify-email/` | Verify the owner's university email using the signed value; 200. |
+| `GET /api/tutoring/courses/` | List active courses at active universities; optional `university` ID filter. |
+| `GET /api/tutoring/applications/` | List only the eligible authenticated user's tutor applications. |
+| `POST /api/tutoring/applications/` | Create a pending application for an eligible user at the course's university; 201. |
 
 The output serializer is intentionally smaller than the user model:
 
@@ -198,7 +202,7 @@ fields = ("id", "email", "first_name", "last_name", "email_verified")
 read_only_fields = fields
 ```
 
-`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. The university membership route uses separate submission/response serializers and is included under `api/universities/`; there are still no tutoring/session backend routes.
+`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. University routes are included under `api/universities/`; tutoring course/application routes are included under `api/tutoring/`. Sessions and bookings have no backend routes yet.
 
 ## 5. Registration: request to database to response
 
@@ -481,6 +485,65 @@ readonly_fields = ("email_verified", "verified_at", "eligibility_confirmed_at",
 
 `get_readonly_fields()` extends the inherited admin configuration: once verified, the membership's user, university, and university email also become read-only, preventing reassignment of a verification through admin. The university-email token endpoints now perform ownership verification; the admin still cannot manually set its verification fields.
 
+### Courses, tutor applications, and admin review
+
+The [tutoring app models](../backend/tutoring/models.py) add two relationships:
+
+```text
+University 1 ---- many Course
+User       1 ---- many TutorCourseApproval ---- 1 Course
+User       1 ---- many reviewed applications (reviewed_by)
+```
+
+A `Course` belongs to a university through a protected foreign key, so a referenced university cannot be deleted. Its code is trimmed and uppercased during validation and ordinary saves. The database unique expression combines university with `UPPER(TRIM(code))`, so even bulk writes cannot insert differently cased/outer-spaced duplicates at that university. Different universities may use the same code. Course title, active status (default true), and creation/update timestamps are stored separately.
+
+`TutorCourseApproval` is a course-specific application, not a global user role. A user can apply for several courses; a course can have several applicants. A database unique constraint allows one record for each user/course pair, regardless of pending/approved/rejected status. The record stores a grade chosen from **B+, A-, A, A+** and a required supporting explanation. Grade and status choices also have database check constraints. Supporting explanations are trimmed and validated as nonblank by the model/API.
+
+**Grades and explanations are self-reported, not independently verified proof.** There is no transcript upload, document review pipeline, registrar connection, or automatic grade verification. Admin approval is a review decision about that application; it does not independently establish academic results, enrollment, or age.
+
+The application defaults to pending and records submission time. Reviewer identity, review time, and optional review note are separate fields. Deleting an applicant cascades to their applications; a referenced course is protected. Deleting a reviewer nulls the reviewer relation while retaining the application and review timestamp. No `student`/`tutor` field or global role was added to `User`.
+
+#### Current eligibility is a reusable database check
+
+[universities/eligibility.py](../backend/universities/eligibility.py) supplies `require_university_eligibility()`. It reloads the user and membership rather than trusting JWT claims or cached Python instances. It requires:
+
+- Active user and verified login email.
+- A membership with verified university email.
+- Both self-declarations: current student and age 18+.
+- An active membership university and an exact approved active email domain.
+- When a university ID is supplied, membership at that university.
+
+This differs from the pre-verification helper in `universities/tokens.py`, which intentionally requires an **unverified** university email before sending/accepting a verification value. Neither changes the existing general Django/admin login behavior or the JWT login rule. University eligibility gates tutor applications, not ordinary account registration/login.
+
+The reusable helper raises Django `ValidationError` when eligibility is missing. Its optional locking mode must run inside `transaction.atomic()` and locks the membership, current user, approved domain, and university while rechecking them. Submission and approval use that mode to protect their eligibility decision during the write.
+
+#### Course browsing and application submission
+
+[tutoring/urls.py](../backend/tutoring/urls.py), [views.py](../backend/tutoring/views.py), and [serializers.py](../backend/tutoring/serializers.py) implement these flows:
+
+1. `GET /api/tutoring/courses/` requires the existing Bearer JWT authenticator and `IsAuthenticated`. It returns active courses at active universities with only `id`, `university`, `university_name`, `code`, and `title`. It does not require university membership. `?university=<ID>` filters the list; malformed/nonpositive IDs return 400 and an unknown valid ID gives an empty list. Only admin manages courses; POST is unavailable here.
+2. GET/POST `/api/tutoring/applications/` additionally use the `UniversityEligible` permission. Missing university eligibility returns 403; missing/invalid access authentication remains 401. GET filters by `request.user` and never accepts a client-selected owner. An eligible user with no applications receives an empty list.
+3. POST accepts exactly `course`, `grade`, and `supporting_explanation`. Unknown fields—including user, approval/status, reviewer, review note, and timestamps—return 400. Field validation checks course existence, allowed grade, and nonblank explanation.
+4. The serializer locks/reloads the course inside a transaction, rejects inactive courses, then rechecks current university eligibility with the course's university ID. An applicant cannot apply to a course at another university. It constructs a pending application using only `request.user` and the allowed fields, calls model `full_clean()`, and saves.
+5. The database uniqueness constraint handles duplicates that appear after validation. An inner `transaction.atomic()` surrounds the save, and `IntegrityError` is caught after that inner block has rolled back. The endpoint returns a controlled 400 without SQL details. Failed requests do not leave partial application writes.
+6. Creation returns 201. Responses expose `id`, `course`, `grade`, `supporting_explanation`, `status`, `submitted_at`, `reviewed_at`, and `review_note`, without exposing an applicant selector or reviewer account. PUT/PATCH/DELETE and resubmission—even after rejection—are unavailable. Both tutoring views add `Cache-Control: no-store`.
+
+#### Approval is an audited admin operation
+
+[tutoring/admin.py](../backend/tutoring/admin.py) registers courses and applications with useful lists, filters, and searches. Course codes/titles/universities/active flags are managed there. Application review uses Django's normal staff authentication and model change permission; API authentication does not grant admin approval permission.
+
+For an application, the submitted owner, course, grade, explanation, submission time, and reviewer/time are read-only. A permitted reviewer changes status and review note; `save_model()` sets the reviewer to `request.user` and uses server time for approved/rejected decisions. A pending record has no reviewer/time. Admin cannot create/delete applications, and reviewed records cannot be reset to pending; there is no resubmission workflow. Switching a decision between approved and rejected records the current reviewer/time again. Django's admin log separately records normal admin changes.
+
+Approval is checked during model form validation and again under database locks during admin saving. An inactive course, university mismatch, or lost user/membership/domain eligibility prevents approval. If eligibility changes after the form validates, the admin save is rolled back and a controlled message is shown. This second check is necessary because a form validation result can become stale before persistence.
+
+Existing approved rows are not automatically rewritten when eligibility later changes. No session/booking privilege uses them yet; future tutoring actions must recheck current eligibility and course-specific approval rather than treating a historical approved status as permanent eligibility. Trusted ORM/bulk writes can bypass admin policy and Python validation; database uniqueness/grade/status constraints still apply.
+
+The generated [tutoring initial migration](../backend/tutoring/migrations/0001_initial.py) depends on the university initial migration and the configured user model. It creates two models plus the four constraints above. At the implementation checkpoint, the inspected development plan listed only `tutoring.0001_initial`, and Codex did not apply it or populate development courses/applications. The user subsequently confirmed that **the migration was applied** and **TEST101 was created under William Paterson University through admin**. These are user-reported updates, not a fresh independent database inspection.
+
+**User-confirmed manual application results:** an application was created through the API with pending status; admin approval changed it to approved; application GET returned the approved status, review timestamp, and review note. No HTTP statuses or reviewer identity were reported for these checks, so none are claimed. These results were reported by the user, not independently observed by Codex.
+
+**Course-list testing is not confirmed.** Manual course browsing/filtering and other application failure/ownership/eligibility checks remain pending. For those checks, use a valid access JWT to browse/filter; test invalid eligibility/university/grade/explanation and duplicates, and confirm another user cannot retrieve the application. These are remaining instructions, not observed outcomes. No personal details, credentials, or tokens are recorded. No frontend integration, sessions, bookings, notifications, or upload handling were added.
+
 ## 10. Automated tests and manual Insomnia checks
 
 The backend tests serve different purposes from clicking through a local API client:
@@ -515,7 +578,7 @@ self.client = APIClient(enforce_csrf_checks=True)
 
 This matters because test clients normally relax CSRF checks. These tests show that missing cookies/headers, invalid headers, and untrusted origins fail, while valid CSRF succeeds for all three cookie POST actions.
 
-The original model/admin combined run passed 88 tests on November 4, followed by a 15-test universities rerun after a validation-message adjustment. Membership submission/retrieval passed 104 tests. The university-email verification implementation passed **125 tests** (the existing 104 plus 21 new verification tests) in 62.269 seconds; the separate test database was destroyed afterward and Django's system check passed. [tests_verification.py](../backend/universities/tests_verification.py) uses Django's in-memory email backend, mocks time for expiry, clears test throttle cache state, and uses separate PostgreSQL connections for concurrent verification: exactly one request succeeds. Tests also cover recipient, ownership, payload binding, token-purpose separation, eligibility changes, reuse, throttling, delivery failure, and unchanged login-email state. These automated results do not claim manual university-email verification is complete.
+The original model/admin combined run passed 88 tests on November 4, followed by a 15-test universities rerun after a validation-message adjustment. Membership submission/retrieval passed 104 tests, and university-email verification passed 125 tests. The courses/tutor-applications implementation passed **all 157 backend tests** in 87.032 seconds (the existing 125 plus 32 tutoring tests), followed by a passing system check and a no-changes migration-drift check. The separate test database was destroyed afterward. [tutoring/tests.py](../backend/tutoring/tests.py) covers model constraints, current eligibility, field injection, ownership, duplicates, admin permissions/reviewer/time, stale eligibility, and two concurrent submissions using separate connections: one 201, one controlled 400, one saved row. [tests_verification.py](../backend/universities/tests_verification.py) uses Django's in-memory email backend, mocks time for expiry, clears test throttle cache state, and checks concurrent verification. These are automated results, distinct from the specific user-confirmed migration/course setup and application submission/approval/retrieval described above. Manual course-list testing and other unconfirmed checks remain pending.
 
 ### Manual local flow in Insomnia
 
