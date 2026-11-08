@@ -6,6 +6,7 @@ import CourseShortcuts from './components/CourseShortcuts.jsx'
 import TutorFilters, { ActiveTutorFilters } from './components/TutorFilters.jsx'
 import TutorResults from './components/TutorResults.jsx'
 import BrowseCourses from './components/BrowseCourses.jsx'
+import BecomeTutor from './components/BecomeTutor.jsx'
 import BookingPanel from './components/BookingPanel.jsx'
 import MySessions from './components/MySessions.jsx'
 import AppLink from './components/AppLink.jsx'
@@ -25,7 +26,6 @@ const coursesById = Object.fromEntries(courses.map((course) => [course.id, cours
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const timeZoneLabel = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longGeneric' })
   .formatToParts(new Date()).find((part) => part.type === 'timeZoneName').value
-const pages = { teach: { title: 'Become a tutor', description: 'Share what you know and help someone take their next step.' } }
 
 function MissingPage({ profile, hrefForPage, onNavigate }) {
   return (
@@ -55,9 +55,7 @@ function App() {
   const resultsColumnRef = useRef(null)
   const filterControlsRef = useRef(null)
   const browseHeadingRef = useRef(null)
-  const introHeadingRef = useRef(null)
   const sessionsHeadingRef = useRef(null)
-  const page = pages[activePage]
   const searchTerm = searchInput.trim()
   const context = { timeZone, now, learnerSchoolId }
   const displayTutors = formatTutorSessions(tutors, context)
@@ -296,10 +294,7 @@ function App() {
             headingRef={browseHeadingRef}
           />
         ) : (
-          <section className="page-introduction" aria-labelledby="page-title">
-            <h1 ref={introHeadingRef} tabIndex={-1} id="page-title">{page.title}</h1>
-            <p>{page.description}</p>
-          </section>
+          <BecomeTutor tutorHref={hrefForPage('tutors')} onFindTutor={() => navigatePage('tutors')} />
         )}
       </main>
       {openedTutor && (

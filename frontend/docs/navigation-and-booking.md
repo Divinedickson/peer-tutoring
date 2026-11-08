@@ -6,7 +6,7 @@
 - `/tutors/:id`: a tutor profile; `section=sessions` opens availability.
 - `/courses`: course directory; `q` and `category` retain its controls.
 - `/sessions`: My sessions; `view=pending` or `view=history` selects a view.
-- `/become-a-tutor`: the existing tutor-onboarding placeholder.
+- `/become-a-tutor`: the three-step tutor application preview.
 
 Search, selected course, sorting, and filter parameters are validated in
 `src/utils/navigation.js`. Learning notes are excluded from URLs and history
@@ -59,3 +59,26 @@ Vite development serves these routes locally. Production hosting must serve
 `index.html` for client page/profile paths, including direct refreshes. Keep
 backend API paths and asset responses separate from that fallback. No hosting
 or backend configuration was changed in this step.
+
+## Tutor application preview
+
+`BecomeTutor` provides subject selection (college subjects or practical skills),
+learning levels, teaching languages, a public-profile draft, and separate subject
+experience for review. An unlisted subject can be entered without adding it to
+the published catalog. The sidebar updates the profile preview using the six
+existing subject images; it does not show ratings or an approval check.
+
+The form validates before each step and offers an editable review. Finish preview
+only completes the local walkthrough. It makes no network request, submits no
+application, grants no approval, and creates no published tutor or session.
+Sign-in, application review, availability management, and a real submission API
+are later work. School and student year are optional preview fields; eligibility
+and approval rules must come from the backend before real submissions are added.
+
+Application details are stored in sessionStorage at
+`studycircle.tutor-application-preview.v1`. They survive navigation and refresh in
+that tab, remain separate from finder URLs/history, and can be cleared using
+Start over with confirmation. Storage failure leaves the form usable with an
+explicit saving notice. The application experience field is excluded from the
+public profile preview; it is still browser-local data, not a private server
+record. No email, credentials, document uploads, or grades are collected here.
