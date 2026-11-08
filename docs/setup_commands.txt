@@ -1297,3 +1297,146 @@ notifications, upload handling, Git staging, commits, or pushes were performed.
 No .env contents, credentials,
 cookie values, signing keys, personal email addresses, or actual tokens were
 included in reports. Engineering walkthrough updated with the new flows.
+
+30. TUTORING SESSION CREATION, BROWSING, AND OWNER HISTORY - CHECKS COMPLETED
+November 7, 2026. Initial Git status was clean. Existing models, approvals,
+university eligibility, JWT authentication, API/admin patterns, tests, and
+documentation were inspected and preserved.
+
+TutoringSession fields/relationships:
+- tutor references the custom user (CASCADE on tutor deletion); course uses
+  PROTECT. Required topic, optional description, timezone-aware start_at/end_at,
+  required manually supplied meeting_url, scheduled/cancelled status (default
+  scheduled), created_at, updated_at.
+- Database checks restrict status and require end_at > start_at. Two indexes
+  support tutor/status/start schedule checks and status/start browsing.
+- Online one-on-one only: no capacity, modality, or group selector was added.
+  Cancelled is a stored status for history/future work, not a new write endpoint.
+
+Endpoints under existing api/tutoring/ routing:
+- POST sessions/ requires JWT plus current university eligibility. Accepts only
+  course, topic, optional description, start_at, end_at, meeting_url. Tutor is
+  request.user and initial status is scheduled; client ownership/status/extra
+  fields are rejected. Times require an explicit offset or Z, not naive input.
+- Creation requires an active course/university, current approved application
+  for that exact course, and current eligible membership at that university.
+  Start must still be future after lock waiting; duration is 30-90 minutes
+  inclusive. Scheduled sessions across all courses for that tutor cannot
+  overlap or leave less than 15 minutes between them. Exactly 15 is allowed;
+  cancelled sessions do not block. Other tutors may use the same times.
+- GET sessions/ requires JWT and current viewer university eligibility. It lists
+  future scheduled sessions only while the tutor's active/login-verified user,
+  verified university membership, both confirmations, active exact domain,
+  matching membership/course university, active course/university, and exact
+  course approval remain valid. Ongoing/past/cancelled sessions are excluded.
+- Eligible students at other approved universities may browse. Optional exact
+  course and university ID filters combine; invalid IDs return 400 and unknown
+  IDs return an empty list. Equal course titles across schools are NOT treated
+  as equivalent subjects; there is no shared-subject mapping.
+- Browse returns id, tutor ID/name, course ID/code/title, university ID/name,
+  topic, description, start_at, end_at, status. It excludes meeting_url and email
+  fields; blank tutor names fall back to Tutor, never the login email.
+- GET sessions/mine/ requires JWT but not current university eligibility or
+  approval. It returns only request.user's tutor sessions, including private
+  meeting_url, timestamps, and historical/cancelled rows. Client tutor selectors
+  cannot change ownership. Account JWT requirements still apply; inactive or
+  login-unverified users cannot authenticate. Creation returns 201 with this
+  owner response shape. Session responses inherit Cache-Control: no-store.
+
+Locking and query design:
+- create_tutoring_session() runs inside transaction.atomic(). It locks the course
+  first to preserve the existing course-before-user order in application/admin
+  writes, then locks the tutor's user row before rechecking eligibility,
+  approval, times, schedule, and saving. The user lock remains through commit.
+- A tutor row exists even with an empty schedule. This prevents two requests
+  from both passing a no-existing-session check, including different-course
+  requests by the same tutor. Later requests wait and see committed conflicts.
+  Full model validation runs before persistence. No database exclusion constraint
+  was added: raw trusted ORM writes can bypass Python schedule rules.
+- Browse eligibility/domain/approval checks run as SQL joins and correlated
+  Exists subqueries, with select_related for tutor/course/university names.
+  No per-result Python eligibility checks or related-name lookups are used.
+- Model rows are not automatically rewritten when eligibility later changes;
+  browse hides invalid tutors while owner history stays accessible through JWT.
+
+Meeting URL policy:
+- HTTPS, exact hostname meet.google.com, nonempty meeting path, no embedded
+  credentials, no explicit port (even 443), and no whitespace. Root-only URLs,
+  lookalike/subdomain hosts, and query-only meeting paths are rejected.
+- This is syntax validation ONLY, not proof a meeting exists, belongs to the
+  tutor, or has usable access settings. No Google service was contacted, no
+  Google API was added, and no meeting-code format or API verification is claimed.
+  Query parameters on an otherwise valid meeting path are allowed.
+- Private links are returned only by creation/owner history and authorized
+  read-only admin inspection, never browse responses.
+
+Admin: session inspection is read-only. Creation, editing, deletion, and bulk
+actions are disabled even for superusers, preventing a second admin scheduling
+write path. No cancellation write route was added.
+
+Commands actually run from backend/:
+pipenv run python manage.py makemigrations tutoring
+pipenv run python manage.py check
+pipenv run python manage.py migrate --plan
+pipenv run python manage.py test
+pipenv run python manage.py makemigrations --check --dry-run
+Commands requiring PostgreSQL were retried after the user reported the service
+healthy; the final retry also ran system and drift checks. A process-local
+PGCONNECT_TIMEOUT=5 bounded retries and was restored afterward. An initial
+stalled attempt was interrupted; no persistent connection settings changed.
+An offline Django-shell smoke check compiled the PostgreSQL browse query and
+exercised a few accepted/rejected URL structures without database writes or
+Google requests. Its source contains no private values.
+
+Actual results:
+- Generated and reviewed tutoring/migrations/0002_tutoringsession.py. It depends
+  on tutoring.0001_initial and swappable AUTH_USER_MODEL and has one CreateModel
+  operation including two indexes and two constraints. No seed/data operations.
+- Initial connection timeouts blocked migration-history/plan inspection and
+  test database creation. The test runner discovered 189 tests but none ran in
+  that failed attempt. Initial drift check reported no changes with a warning
+  that database migration history could not be checked.
+- After the user reported PostgreSQL healthy at the existing local endpoint,
+  migrate --plan succeeded and listed ONLY tutoring.0002_tutoringsession.
+  It was NOT applied to development.
+- Final full backend run: all 189 tests passed in 117.663 seconds (OK), including
+  32 new session tests. Django created/destroyed its separate PostgreSQL test
+  database; test migrations were applied only there.
+- Coverage includes authentication/ownership, eligibility/approval loss,
+  inactive course/university/domain, exact-course rules, future/aware dates,
+  duration boundaries, URL validation, overlaps and 15-minute boundaries,
+  cross-university browsing/filters, meeting-link privacy, owner history,
+  read-only admin, and database constraints.
+- Separate-connection concurrency tests for the same tutor on the same course
+  and on different courses each returned one 201 and one 400 with one saved row.
+- Browse query-count test passed: 11 results used the same query count as one.
+  Offline PostgreSQL SQL compilation and URL smoke checks passed.
+- System checks passed (0 silenced); final migration drift check reported
+  No changes detected without the earlier connection warning. git diff --check
+  and documentation link/code-fence checks passed.
+
+User-confirmed manual session results (November 7, 2026):
+- tutoring.0002_tutoringsession was applied.
+- Session creation returned the saved scheduled session.
+- Browsing included the session and excluded meeting_url.
+- /api/tutoring/sessions/mine/ included the owner's meeting_url and timestamps.
+- Submitted New York times were returned in UTC.
+- The meeting link was a format-only test placeholder, not confirmation of a
+  real existing Google Meet meeting.
+These results were reported by the user, not independently observed by Codex.
+No HTTP statuses are inferred. No credentials, tokens, or meeting URL values
+are recorded. These confirmations supersede the migration-pending checkpoint
+above. Codex did not reset or populate development data during implementation.
+
+PENDING: other manual session boundary/failure, filter, cross-university,
+and historical/cancelled-record checks. Manual course-list testing also remains
+unconfirmed. Only the specific outcomes above are confirmed.
+
+Not implemented: bookings, cancellation endpoints, group sessions, daily/weekly
+session caps, automatic old-session deletion, notifications, shared subjects,
+Google APIs, or frontend integration. These scheduling policies/features remain
+pending; no hidden cap/cleanup behavior was introduced.
+During implementation, Codex installed no dependencies, ran no Docker commands,
+and applied no development migrations. No Git staging, commits, or pushes were
+performed. No .env contents, credentials, actual
+tokens, private meeting links, or personal email addresses were reported.

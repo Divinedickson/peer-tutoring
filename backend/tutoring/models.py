@@ -2,6 +2,10 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.functions import Trim, Upper
+from django.utils import timezone
+from datetime import datetime, timedelta
+
+from .validators import validate_google_meet_url
 
 from universities.eligibility import require_university_eligibility
 
@@ -79,3 +83,47 @@ class TutorCourseApproval(models.Model):
 
     def __str__(self):
         return f"Application {self.pk} for {self.course} ({self.status})"
+
+
+class TutoringSession(models.Model):
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        CANCELLED = "cancelled", "Cancelled"
+
+    tutor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tutor_sessions")
+    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="sessions")
+    topic = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField()
+    meeting_url = models.URLField(max_length=2048, validators=[validate_google_meet_url])
+    status = models.CharField(max_length=9, choices=Status.choices, default=Status.SCHEDULED)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("start_at", "pk")
+        constraints = [
+            models.CheckConstraint(condition=models.Q(status__in=("scheduled", "cancelled")), name="valid_tutoring_session_status"),
+            models.CheckConstraint(condition=models.Q(end_at__gt=models.F("start_at")), name="session_end_after_start"),
+        ]
+        indexes = [
+            models.Index(fields=("tutor", "status", "start_at"), name="session_tutor_schedule_idx"),
+            models.Index(fields=("status", "start_at"), name="session_browse_idx"),
+        ]
+
+    def clean(self):
+        super().clean()
+        self.topic = (self.topic or "").strip()
+        if not self.topic:
+            raise ValidationError({"topic": "A topic is required."})
+        times = (self.start_at, self.end_at)
+        if all(isinstance(value, datetime) for value in times):
+            if any(timezone.is_naive(value) for value in times):
+                raise ValidationError("Session times must include timezone information.")
+            if not timedelta(minutes=30) <= self.end_at - self.start_at <= timedelta(minutes=90):
+                raise ValidationError("Session duration must be 30 to 90 minutes.")
+
+    def __str__(self):
+        # Do not expose a private meeting URL or the user's email in labels.
+        return f"Session {self.pk}: {self.topic}"

@@ -5,7 +5,7 @@ from django.http import HttpResponseRedirect
 from django.utils import timezone
 
 from universities.eligibility import require_university_eligibility
-from .models import Course, TutorCourseApproval
+from .models import Course, TutorCourseApproval, TutoringSession
 
 
 @admin.register(Course)
@@ -58,3 +58,22 @@ class TutorCourseApprovalAdmin(admin.ModelAdmin):
             # back the admin save/log and show a controlled message, not a 500.
             messages.error(request, "Review not saved. Check current course and applicant eligibility/status.")
             return HttpResponseRedirect(request.path)
+
+
+@admin.register(TutoringSession)
+class TutoringSessionAdmin(admin.ModelAdmin):
+    list_display = ("id", "tutor", "course", "topic", "start_at", "end_at", "status")
+    list_filter = ("status", "course__university")
+    search_fields = ("topic", "course__code", "tutor__email")
+    list_select_related = ("tutor", "course")
+    readonly_fields = tuple(field.name for field in TutoringSession._meta.fields)
+    actions = None
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

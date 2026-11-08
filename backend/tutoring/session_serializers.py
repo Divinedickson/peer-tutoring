@@ -1,0 +1,67 @@
+from collections.abc import Mapping
+from datetime import datetime
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from rest_framework import serializers
+
+from .models import Course, TutoringSession
+from .sessions import create_tutoring_session
+from .validators import validate_google_meet_url
+
+
+class AwareDateTimeField(serializers.DateTimeField):
+    def to_internal_value(self, data):
+        try:
+            parsed = data if isinstance(data, datetime) else parse_datetime(data) if isinstance(data, str) else None
+        except ValueError:
+            parsed = None
+        if parsed is not None and timezone.is_naive(parsed):
+            raise serializers.ValidationError("Include a timezone offset or Z.")
+        return super().to_internal_value(data)
+
+
+class SessionSubmissionSerializer(serializers.Serializer):
+    course = serializers.PrimaryKeyRelatedField(queryset=Course.objects.all())
+    topic = serializers.CharField(max_length=255, allow_blank=False)
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+    start_at = AwareDateTimeField()
+    end_at = AwareDateTimeField()
+    meeting_url = serializers.URLField(max_length=2048, validators=[validate_google_meet_url])
+
+    def to_internal_value(self, data):
+        if isinstance(data, Mapping) and set(data) - set(self.fields):
+            raise serializers.ValidationError({"non_field_errors": ["Submit only the supported session fields."]})
+        return super().to_internal_value(data)
+
+    def create(self, validated_data):
+        try:
+            return create_tutoring_session(self.context["request"].user, **validated_data)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"non_field_errors": error.messages}) from None
+        except Course.DoesNotExist:
+            raise serializers.ValidationError({"course": "Select an existing active course."}) from None
+
+
+class SessionBrowseSerializer(serializers.ModelSerializer):
+    tutor_name = serializers.SerializerMethodField()
+    course_code = serializers.CharField(source="course.code", read_only=True)
+    course_title = serializers.CharField(source="course.title", read_only=True)
+    university = serializers.IntegerField(source="course.university_id", read_only=True)
+    university_name = serializers.CharField(source="course.university.name", read_only=True)
+
+    def get_tutor_name(self, obj):
+        return obj.tutor.get_full_name().strip() or "Tutor"
+
+    class Meta:
+        model = TutoringSession
+        fields = ("id", "tutor", "tutor_name", "course", "course_code", "course_title",
+                  "university", "university_name", "topic", "description", "start_at", "end_at", "status")
+        read_only_fields = fields
+
+
+class SessionOwnerSerializer(SessionBrowseSerializer):
+    class Meta(SessionBrowseSerializer.Meta):
+        fields = SessionBrowseSerializer.Meta.fields + ("meeting_url", "created_at", "updated_at")
+        read_only_fields = fields
