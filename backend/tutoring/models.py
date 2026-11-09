@@ -98,6 +98,8 @@ class TutoringSession(models.Model):
     end_at = models.DateTimeField()
     meeting_url = models.URLField(max_length=2048, validators=[validate_google_meet_url])
     status = models.CharField(max_length=9, choices=Status.choices, default=Status.SCHEDULED)
+    cancellation_reason = models.TextField(blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

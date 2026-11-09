@@ -1,10 +1,14 @@
+from collections.abc import Mapping
+
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.exceptions import NotFound, ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
 
 from .models import TutoringSession
 from .session_serializers import SessionBrowseSerializer, SessionOwnerSerializer, SessionSubmissionSerializer
-from .sessions import browsable_sessions
+from .sessions import browsable_sessions, cancel_tutoring_session
 from .views import TutoringView, UniversityEligible
 
 
@@ -37,3 +41,17 @@ class MySessionView(TutoringView):
             "tutor", "course__university",
         ).order_by("-start_at", "-pk")
         return Response(SessionOwnerSerializer(sessions, many=True).data)
+
+
+class CancelSessionView(TutoringView):
+    http_method_names = ["post"]
+
+    def post(self, request, session_id):
+        try:
+            reason = request.data.get("reason") if isinstance(request.data, Mapping) else None
+            session = cancel_tutoring_session(request.user, session_id, reason)
+        except TutoringSession.DoesNotExist:
+            raise NotFound("Session not found.") from None
+        except DjangoValidationError as error:
+            raise ValidationError({"detail": error.messages}) from None
+        return Response(SessionOwnerSerializer(session).data)

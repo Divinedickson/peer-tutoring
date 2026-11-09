@@ -63,5 +63,5 @@ class SessionBrowseSerializer(serializers.ModelSerializer):
 
 class SessionOwnerSerializer(SessionBrowseSerializer):
     class Meta(SessionBrowseSerializer.Meta):
-        fields = SessionBrowseSerializer.Meta.fields + ("meeting_url", "created_at", "updated_at")
+        fields = SessionBrowseSerializer.Meta.fields + ("meeting_url", "created_at", "updated_at", "cancellation_reason", "cancelled_at")
         read_only_fields = fields

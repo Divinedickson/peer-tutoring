@@ -55,7 +55,7 @@ class SessionTests(TutoringFixture):
         self.assertEqual(row.status, "scheduled")
         self.assertEqual(row.topic, "Intro to algorithms")
         self.assertEqual(row.description, "")
-        self.assertEqual(set(response.data), BROWSE_FIELDS | {"meeting_url", "created_at", "updated_at"})
+        self.assertEqual(set(response.data), BROWSE_FIELDS | {"meeting_url", "created_at", "updated_at", "cancellation_reason", "cancelled_at"})
         self.assertEqual(response.data["meeting_url"], self.session_data["meeting_url"])
         self.assertIsNotNone(row.created_at)
         self.assertIsNotNone(row.updated_at)

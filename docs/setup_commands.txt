@@ -1651,3 +1651,81 @@ caps, automatic deletion, meeting APIs, and frontend changes remain pending.
 No dependencies installed, Docker commands run, Git staging, commits, or pushes
 performed. No credentials, actual tokens, personal email addresses, or private
 meeting URL values were included in reports.
+
+33. TUTOR SESSION CANCELLATION - BACKEND CHECKS COMPLETED
+
+This checkpoint supersedes earlier notes marking tutor cancellation as future
+work. Earlier manual student cancellation and booking results are preserved.
+
+Implemented POST /api/tutoring/sessions/<session_id>/cancel/:
+- Existing JWT authentication and IsAuthenticated; lookups require the current
+  tutor's ownership. Missing/other-owner sessions return the same 404.
+- Initial request accepts reason, a required nonblank string; stored with
+  surrounding whitespace removed. Cancellation must be strictly before start_at.
+  Missing/blank reasons or requests at/after start return controlled 400 errors.
+- University eligibility/course approval changes do not block cancellation.
+  Existing JWT active-account/verified-login-email requirements still apply.
+- One transaction cancels the session and any confirmed booking. The session
+  stores cancellation_reason and server cancelled_at; the booking receives the
+  same cancellation time. Earlier cancelled bookings/timestamps are untouched.
+- Lock order: course, tutor and confirmed students' user rows sorted by ID,
+  session, confirmed booking rows sorted by ID. Booking creation/student
+  cancellation lock that same course first, stabilizing the student set and
+  serializing availability changes. Booking that wins first is then cancelled;
+  booking that waits sees the cancelled session and is rejected.
+- Return 200 with owner session fields, including reason/cancellation timestamp.
+  Repeats return the saved result without overwriting reason/timestamps, even
+  with no reason or after the scheduled start. Server fields cannot be assigned
+  through this action. Session admin remains read-only.
+- Tutor history retains the cancelled session and its owner meeting URL. Student
+  history retains cancelled bookings without meeting_url. Cancelled sessions
+  remain unavailable for browsing/booking; student cancellation alone instead
+  leaves the session scheduled. No notifications or frontend behavior added.
+
+Commands actually run from backend/:
+pipenv run python manage.py makemigrations tutoring
+pipenv run python manage.py test tutoring.tests_session_cancellation
+pipenv run python manage.py test
+pipenv run python manage.py check
+pipenv run python manage.py makemigrations --check --dry-run
+pipenv run python manage.py migrate --plan
+pipenv run python manage.py sqlmigrate tutoring 0004
+
+Actual results:
+- All 10 new cancellation tests passed in 1.731 seconds.
+- All 235 backend tests passed in 88.625 seconds (OK), including authentication,
+  method restrictions, ownership, reasons, before/exactly-at/after-start cutoff,
+  lost eligibility/revoked approval, cancellation with/without booking, preserved
+  earlier history, repeat reason/timestamp preservation, meeting-link privacy,
+  concurrent repeats, and a booking racing with tutor cancellation.
+- PostgreSQL tests used Django's separate test database, created/destroyed by
+  the runner. Development records were not reset or populated.
+- Django system check: no issues (0 silenced). Migration drift: No changes detected.
+- Generated/reviewed tutoring.0004_tutoringsession_cancellation_reason_and_more.
+  It depends on 0003_booking and adds only cancellation_reason (text, blank
+  default for existing rows) and cancelled_at (nullable timezone-aware datetime).
+  Reviewed SQL adds those columns; no data deletion or status rewrites.
+- At the implementation checkpoint, development migrate --plan listed only
+  tutoring.0004 as pending. No development migrations were applied by Codex;
+  test database migration application is separate. Local migration application
+  was not separately reported with the manual results below.
+
+MANUAL LOCAL TUTOR CANCELLATION: USER-CONFIRMED RESULTS.
+- A request without a reason was rejected.
+- The tutor cancelled session 1 with a reason; the reason and cancellation
+  timestamp were saved.
+- Confirmed booking 2 was cancelled at the same time and remained in the
+  student's history without a meeting URL.
+- Previously cancelled booking 1 retained its original timestamp.
+- GET /api/tutoring/sessions/ returned [] after cancellation.
+These results were reported by the user; no HTTP statuses are inferred. No
+personal details, credentials, tokens, or meeting URL values are recorded.
+
+Remaining manual checks: repeat with no reason and a different reason to confirm
+unchanged saved reason/timestamps; cancellation without a confirmed booking;
+tutor history; attempted booking of a cancelled session; missing/other-owner
+IDs; whitespace-only reasons; the start-time cutoff; and changed university
+eligibility/approval. These remain expectations, not confirmed manual results.
+Notifications, groups, caps, cleanup, meeting APIs, and frontend remain pending.
+No dependencies installed, Docker commands run, Git staging, commits, or pushes
+performed. Existing unrelated work, including the root Pipfile, was preserved.
