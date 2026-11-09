@@ -5,7 +5,7 @@ from django.http import HttpResponseRedirect
 from django.utils import timezone
 
 from universities.eligibility import require_university_eligibility
-from .models import Course, TutorCourseApproval, TutoringSession
+from .models import Booking, Course, TutorCourseApproval, TutoringSession
 
 
 @admin.register(Course)
@@ -67,6 +67,25 @@ class TutoringSessionAdmin(admin.ModelAdmin):
     search_fields = ("topic", "course__code", "tutor__email")
     list_select_related = ("tutor", "course")
     readonly_fields = tuple(field.name for field in TutoringSession._meta.fields)
+    actions = None
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Booking)
+class BookingAdmin(admin.ModelAdmin):
+    list_display = ("id", "student", "session", "status", "created_at", "cancelled_at")
+    list_filter = ("status", "session__course__university")
+    search_fields = ("student__email", "session__topic", "session__course__code")
+    list_select_related = ("student", "session")
+    readonly_fields = tuple(field.name for field in Booking._meta.fields)
     actions = None
 
     def has_add_permission(self, request):

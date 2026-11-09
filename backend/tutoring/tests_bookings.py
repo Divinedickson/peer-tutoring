@@ -1,0 +1,367 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
+from unittest.mock import patch
+
+from django.contrib import admin
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, close_old_connections, connection, transaction
+from django.db.models.deletion import ProtectedError
+from django.test import TransactionTestCase
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
+
+from universities.models import University, UniversityEmailDomain, UniversityMembership
+from .models import Booking, Course, TutorCourseApproval, TutoringSession
+from .tests import TutoringFixture
+
+User = get_user_model()
+PUBLIC_BOOKING_FIELDS = {"id", "session", "status", "session_status", "course", "course_code", "course_title",
+    "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at"}
+
+
+class BookingTests(TutoringFixture):
+    def setUp(self):
+        super().setUp()
+        self.tutor = self.other
+        self.tutor_domain = UniversityEmailDomain.objects.create(university=self.other_university, domain="students.other.edu")
+        self.tutor_membership = UniversityMembership.objects.create(user=self.tutor, university=self.other_university,
+            university_email="mentor@students.other.edu", email_verified=True,
+            current_student_confirmed=True, age_18_or_older_confirmed=True)
+        self.book_course = Course.objects.create(university=self.other_university, code="TUTOR101", title="Subject")
+        self.tutor_approval = self.application(user=self.tutor, course=self.book_course, status="approved")
+        self.start = timezone.now() + timedelta(days=2)
+        self.target = self.make_session()
+        self.url = reverse("tutoring:bookings")
+        self.mine = reverse("tutoring:bookings-mine")
+
+    def make_session(self, **changes):
+        values = {"tutor": self.tutor, "course": self.book_course, "topic": "Example topic",
+            "start_at": self.start, "end_at": self.start + timedelta(minutes=60),
+            "meeting_url": "https://meet.google.com/booking-example"}
+        values.update(changes)
+        return TutoringSession.objects.create(**values)
+
+    def book(self, session=None, **changes):
+        return self.api.post(self.url, {"session": (session or self.target).pk, **changes}, format="json")
+
+    def new_student(self):
+        user = User.objects.create_user("student2@example.com", email_verified=True)
+        UniversityMembership.objects.create(user=user, university=self.university,
+            university_email="student2@students.example.edu", email_verified=True,
+            current_student_confirmed=True, age_18_or_older_confirmed=True)
+        return user
+
+    def authenticate(self, user):
+        self.api.credentials(HTTP_AUTHORIZATION="Bearer " + str(AccessToken.for_user(user)))
+
+    def test_success_is_owned_confirmed_and_cross_university(self):
+        response = self.book()
+        self.assertEqual(response.status_code, 201)
+        row = Booking.objects.get()
+        self.assertEqual(row.student_id, self.user.pk)
+        self.assertEqual(row.session_id, self.target.pk)
+        self.assertEqual(row.status, "confirmed")
+        self.assertIsNone(row.cancelled_at)
+        self.assertNotEqual(self.membership.university_id, self.tutor_membership.university_id)
+        self.assertEqual(set(response.data), PUBLIC_BOOKING_FIELDS | {"meeting_url"})
+        self.assertEqual(response.data["meeting_url"], self.target.meeting_url)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertNotIn("@", response.data["tutor_name"])
+        self.assertEqual(self.api.get(self.mine).data, [response.data])
+
+    def test_only_session_input_is_accepted(self):
+        for field, value in {"student": self.tutor.pk, "student_id": self.tutor.pk,
+            "status": "cancelled", "cancelled_at": self.start.isoformat(), "id": 9,
+            "created_at": self.start.isoformat(), "updated_at": self.start.isoformat()}.items():
+            self.assertEqual(self.book(**{field: value}).status_code, 400)
+        for data in ({}, {"session": None}, {"session": "abc"}, {"session": 0}, {"session": 999999}, {"session": 2**64}):
+            self.assertEqual(self.api.post(self.url, data, format="json").status_code, 400)
+        self.assertFalse(Booking.objects.exists())
+
+    def test_authentication_is_required_for_create_and_history(self):
+        for header in (None, "Bearer invalid"):
+            self.api.credentials(**({} if header is None else {"HTTP_AUTHORIZATION": header}))
+            self.assertEqual(self.book().status_code, 401)
+            self.assertEqual(self.api.get(self.mine).status_code, 401)
+
+    def test_self_booking_is_rejected(self):
+        self.authenticate(self.tutor)
+        self.assertEqual(self.book().status_code, 400)
+        self.assertFalse(Booking.objects.exists())
+
+    def test_missing_student_membership_rejects_creation_but_history_stays_visible(self):
+        self.membership.delete()
+        self.assertEqual(self.book().status_code, 400)
+        self.assertEqual(self.api.get(self.mine).status_code, 200)
+
+    def test_student_eligibility_rechecked_and_history_withholds_link(self):
+        self.assertEqual(self.book().status_code, 201)
+        later = self.make_session(start_at=self.start + timedelta(days=1), end_at=self.start + timedelta(days=1, minutes=60))
+        for model, pk, field in (
+            (UniversityMembership, self.membership.pk, "email_verified"),
+            (UniversityMembership, self.membership.pk, "current_student_confirmed"),
+            (UniversityMembership, self.membership.pk, "age_18_or_older_confirmed"),
+            (University, self.university.pk, "is_active"), (UniversityEmailDomain, self.domain.pk, "is_active"),
+        ):
+            model.objects.filter(pk=pk).update(**{field: False})
+            self.assertEqual(self.book(later).status_code, 400)
+            history = self.api.get(self.mine)
+            self.assertEqual(history.status_code, 200)
+            self.assertEqual(len(history.data), 1)
+            self.assertNotIn("meeting_url", history.data[0])
+            model.objects.filter(pk=pk).update(**{field: True})
+
+    def test_tutor_eligibility_approval_and_course_are_current_for_booking_and_link(self):
+        self.assertEqual(self.book().status_code, 201)
+        later = self.make_session(start_at=self.start + timedelta(days=1), end_at=self.start + timedelta(days=1, minutes=60))
+        for model, pk, field in (
+            (User, self.tutor.pk, "is_active"), (User, self.tutor.pk, "email_verified"),
+            (UniversityMembership, self.tutor_membership.pk, "email_verified"),
+            (UniversityMembership, self.tutor_membership.pk, "current_student_confirmed"),
+            (UniversityMembership, self.tutor_membership.pk, "age_18_or_older_confirmed"),
+            (University, self.other_university.pk, "is_active"), (UniversityEmailDomain, self.tutor_domain.pk, "is_active"),
+            (Course, self.book_course.pk, "is_active"),
+        ):
+            model.objects.filter(pk=pk).update(**{field: False})
+            self.assertEqual(self.book(later).status_code, 400)
+            history = self.api.get(self.mine)
+            self.assertEqual(history.status_code, 200)
+            self.assertNotIn("meeting_url", history.data[0])
+            model.objects.filter(pk=pk).update(**{field: True})
+        TutorCourseApproval.objects.filter(pk=self.tutor_approval.pk).update(status="rejected")
+        self.assertEqual(self.book(later).status_code, 400)
+        self.assertNotIn("meeting_url", self.api.get(self.mine).data[0])
+
+    def test_tutor_membership_must_match_course_and_domains_are_exact(self):
+        UniversityMembership.objects.filter(pk=self.tutor_membership.pk).update(university=self.university)
+        self.assertEqual(self.book().status_code, 400)
+        UniversityMembership.objects.filter(pk=self.tutor_membership.pk).update(
+            university=self.other_university, university_email="mentor@sub.students.other.edu")
+        self.assertEqual(self.book().status_code, 400)
+        UniversityMembership.objects.filter(pk=self.tutor_membership.pk).update(university_email="mentor@students.other.edu")
+        UniversityMembership.objects.filter(pk=self.membership.pk).update(university_email="student@sub.students.example.edu")
+        self.assertEqual(self.book().status_code, 400)
+
+    def test_past_current_or_cancelled_session_is_not_bookable(self):
+        with patch("tutoring.bookings.timezone.now", return_value=self.start):
+            self.assertEqual(self.book().status_code, 400)
+        TutoringSession.objects.filter(pk=self.target.pk).update(start_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(self.book().status_code, 400)
+        TutoringSession.objects.filter(pk=self.target.pk).update(start_at=self.start, status="cancelled")
+        self.assertEqual(self.book().status_code, 400)
+
+    def test_filled_session_rejects_duplicate_and_other_student_and_disappears_from_browse(self):
+        self.assertIn(self.target.pk, [row["id"] for row in self.api.get(reverse("tutoring:sessions")).data])
+        self.assertEqual(self.book().status_code, 201)
+        self.assertEqual(self.book().status_code, 400)
+        self.authenticate(self.new_student())
+        self.assertEqual(self.book().status_code, 400)
+        self.assertNotIn(self.target.pk, [row["id"] for row in self.api.get(reverse("tutoring:sessions")).data])
+        self.assertEqual(Booking.objects.count(), 1)
+        self.authenticate(self.tutor)
+        mine = self.api.get(reverse("tutoring:sessions-mine"))
+        self.assertEqual([row["id"] for row in mine.data], [self.target.pk])
+        self.assertIn("meeting_url", mine.data[0])
+
+    def test_confirmed_booking_conflicts_and_exact_15_minute_gaps_both_directions(self):
+        self.assertEqual(self.book().status_code, 201)
+        for index, (begin, end, expected) in enumerate((
+            (0, 60, 400), (10, 40, 400), (-10, 70, 400), (-44, -14, 400),
+            (74, 104, 400), (-45, -15, 201), (75, 105, 201),
+        )):
+            candidate = self.make_session(start_at=self.start + timedelta(minutes=begin), end_at=self.start + timedelta(minutes=end), topic=f"Candidate {index}")
+            self.assertEqual(self.book(candidate).status_code, expected)
+
+    def test_gap_one_second_under_15_minutes_is_rejected(self):
+        self.assertEqual(self.book().status_code, 201)
+        start = self.start + timedelta(minutes=75, seconds=-1)
+        candidate = self.make_session(start_at=start, end_at=start + timedelta(minutes=30))
+        self.assertEqual(self.book(candidate).status_code, 400)
+
+    def test_student_scheduled_tutoring_conflicts_with_booking(self):
+        own = self.make_session(tutor=self.user, course=self.course)
+        self.assertEqual(self.book().status_code, 400)
+        own.status = "cancelled"
+        own.save()
+        self.assertEqual(self.book().status_code, 201)
+
+    def test_session_creation_checks_confirmed_student_bookings_in_reverse_direction(self):
+        self.assertEqual(self.book().status_code, 201)
+        self.application(status="approved")
+        data = {"course": self.course.pk, "topic": "My tutoring", "start_at": self.start.isoformat(),
+            "end_at": (self.start + timedelta(minutes=30)).isoformat(), "meeting_url": "https://meet.google.com/own-example"}
+        self.assertEqual(self.api.post(reverse("tutoring:sessions"), data, format="json").status_code, 400)
+        start = self.start + timedelta(minutes=75)
+        data.update(start_at=start.isoformat(), end_at=(start + timedelta(minutes=30)).isoformat())
+        self.assertEqual(self.api.post(reverse("tutoring:sessions"), data, format="json").status_code, 201)
+
+    def test_cancelled_booking_retained_does_not_fill_or_block(self):
+        cancelled = Booking.objects.create(student=self.user, session=self.target, status="cancelled", cancelled_at=timezone.now())
+        self.assertEqual(self.book().status_code, 201)
+        history = self.api.get(self.mine)
+        self.assertEqual(len(history.data), 2)
+        old = next(row for row in history.data if row["id"] == cancelled.pk)
+        self.assertNotIn("meeting_url", old)
+        self.assertIsNotNone(old["cancelled_at"])
+
+    def test_cancelled_session_preserves_booking_history_but_withholds_link_and_commitment(self):
+        self.assertEqual(self.book().status_code, 201)
+        TutoringSession.objects.filter(pk=self.target.pk).update(status="cancelled")
+        history = self.api.get(self.mine).data
+        self.assertEqual(history[0]["status"], "confirmed")
+        self.assertEqual(history[0]["session_status"], "cancelled")
+        self.assertNotIn("meeting_url", history[0])
+        candidate = self.make_session()
+        self.assertEqual(self.book(candidate).status_code, 201)
+
+    def test_own_history_only_and_past_confirmed_scheduled_record_remains_visible(self):
+        self.assertEqual(self.book().status_code, 201)
+        TutoringSession.objects.filter(pk=self.target.pk).update(start_at=timezone.now() - timedelta(days=1),
+            end_at=timezone.now() - timedelta(hours=23))
+        own = self.api.get(self.mine, {"student": self.tutor.pk}).data
+        self.assertEqual(len(own), 1)
+        self.assertIn("meeting_url", own[0])  # No extra time cutoff was requested.
+        self.authenticate(self.new_student())
+        self.assertEqual(self.api.get(self.mine, {"student": self.user.pk}).data, [])
+
+    def test_login_ineligibility_still_blocks_jwt_even_for_history(self):
+        self.assertEqual(self.book().status_code, 201)
+        for field in ("is_active", "email_verified"):
+            User.objects.filter(pk=self.user.pk).update(**{field: False})
+            self.assertEqual(self.api.get(self.mine).status_code, 401)
+            User.objects.filter(pk=self.user.pk).update(**{field: True})
+
+    def test_database_status_and_both_partial_unique_constraints_and_protect(self):
+        confirmed = Booking.objects.create(student=self.user, session=self.target)
+        self.assertEqual(confirmed.status, "confirmed")
+        self.assertIsNone(confirmed.cancelled_at)
+        for student in (self.user, self.tutor):
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                Booking.objects.create(student=student, session=self.target)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Booking.objects.create(student=self.user, session=self.target, status="invalid")
+        with self.assertRaises(ProtectedError):
+            self.target.delete()
+        with connection.cursor() as cursor:
+            constraints = connection.introspection.get_constraints(cursor, Booking._meta.db_table)
+        self.assertTrue(constraints["one_confirmed_booking_per_session"]["unique"])
+        self.assertTrue(constraints["one_confirmed_booking_per_student_session"]["unique"])
+        Booking.objects.create(student=self.user, session=self.target, status="cancelled")
+        Booking.objects.create(student=self.user, session=self.target, status="cancelled")
+
+    def test_uniqueness_failure_outside_inner_savepoint_is_controlled_and_rolls_back(self):
+        original = Booking.full_clean
+
+        def validate_then_compete(booking, *args, **kwargs):
+            original(booking, *args, **kwargs)
+            Booking.objects.create(student=self.user, session=self.target)
+
+        with patch.object(Booking, "full_clean", autospec=True, side_effect=validate_then_compete):
+            self.assertEqual(self.book().status_code, 400)
+        # The fixture insert was in the outer request transaction and rolls back
+        # too; the separate-connection tests exercise a committed competing row.
+        self.assertEqual(Booking.objects.count(), 0)
+        self.assertEqual(self.api.get(self.mine).status_code, 200)
+
+    def test_history_query_count_is_not_per_record(self):
+        self.assertEqual(self.book().status_code, 201)
+        with CaptureQueriesContext(connection) as first:
+            self.assertEqual(len(self.api.get(self.mine).data), 1)
+        for index in range(1, 6):
+            session = self.make_session(start_at=self.start + timedelta(days=index), end_at=self.start + timedelta(days=index, minutes=60))
+            Booking.objects.create(student=self.user, session=session)
+        with CaptureQueriesContext(connection) as many:
+            self.assertEqual(len(self.api.get(self.mine).data), 6)
+        self.assertEqual(len(many), len(first))
+
+    def test_admin_readonly_even_for_superuser(self):
+        self.assertEqual(self.book().status_code, 201)
+        row = Booking.objects.get()
+        reviewer = User.objects.create_superuser("reviewer@example.com")
+        self.client.force_login(reviewer)
+        detail = reverse("admin:tutoring_booking_change", args=[row.pk])
+        self.assertEqual(self.client.get(detail).status_code, 200)
+        self.assertEqual(self.client.post(detail, {"status": "cancelled"}).status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin:tutoring_booking_add")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin:tutoring_booking_delete", args=[row.pk])).status_code, 403)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "confirmed")
+        self.assertIsNone(admin.site._registry[Booking].actions)
+
+    def test_no_other_write_or_list_all_routes(self):
+        self.assertEqual(self.api.get(self.url).status_code, 405)
+        self.assertEqual(self.api.post(self.mine, {}, format="json").status_code, 405)
+        for method in (self.api.put, self.api.patch, self.api.delete):
+            self.assertEqual(method(self.url, {}, format="json").status_code, 405)
+
+
+class BookingConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.university = University.objects.create(name="Concurrency University")
+        UniversityEmailDomain.objects.create(university=self.university, domain="students.example.edu")
+        # Create student first to exercise an ID order different from role order.
+        self.student = self.person("student")
+        self.student2 = self.person("student2")
+        self.tutor = self.person("tutor")
+        self.tutor2 = self.person("tutor2")
+        self.course = self.course_for(self.tutor, "FIRST")
+        self.course2 = self.course_for(self.tutor2, "SECOND")
+        self.start = timezone.now() + timedelta(days=2)
+        self.target = self.session(self.tutor, self.course)
+        self.target2 = self.session(self.tutor2, self.course2)
+
+    def person(self, label):
+        user = User.objects.create_user(label + "@example.com", email_verified=True)
+        UniversityMembership.objects.create(user=user, university=self.university,
+            university_email=label + "@students.example.edu", email_verified=True,
+            current_student_confirmed=True, age_18_or_older_confirmed=True)
+        return user
+
+    def course_for(self, user, code):
+        course = Course.objects.create(university=self.university, code=code, title="Example")
+        TutorCourseApproval.objects.create(user=user, course=course, grade="A", supporting_explanation="Self-reported", status="approved")
+        return course
+
+    def session(self, tutor, course):
+        return TutoringSession.objects.create(tutor=tutor, course=course, topic="Example", start_at=self.start,
+            end_at=self.start + timedelta(minutes=60), meeting_url="https://meet.google.com/concurrency-example")
+
+    def race(self, requests):
+        barrier = Barrier(2)
+
+        def submit(spec):
+            user, name, data = spec
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.credentials(HTTP_AUTHORIZATION="Bearer " + str(AccessToken.for_user(user)))
+                barrier.wait(timeout=10)
+                return client.post(reverse("tutoring:" + name), data, format="json").status_code
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            result = list(executor.map(submit, requests))
+        self.assertEqual(sorted(result), [201, 400])
+
+    def test_two_students_compete_for_one_place(self):
+        self.race([(student, "bookings", {"session": self.target.pk}) for student in (self.student, self.student2)])
+        self.assertEqual(Booking.objects.count(), 1)
+
+    def test_one_student_books_conflicting_sessions_at_most_once(self):
+        self.race([(self.student, "bookings", {"session": session.pk}) for session in (self.target, self.target2)])
+        self.assertEqual(Booking.objects.count(), 1)
+
+    def test_conflicting_session_creation_and_booking_same_person(self):
+        own_course = self.course_for(self.student, "OWN")
+        self.race([
+            (self.student, "bookings", {"session": self.target.pk}),
+            (self.student, "sessions", {"course": own_course.pk, "topic": "My session", "start_at": self.start.isoformat(),
+                "end_at": (self.start + timedelta(minutes=30)).isoformat(), "meeting_url": "https://meet.google.com/own-example"}),
+        ])
+        self.assertEqual(Booking.objects.count() + TutoringSession.objects.filter(tutor=self.student).count(), 1)

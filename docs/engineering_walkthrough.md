@@ -4,7 +4,7 @@ This guide explains the code in this repository as inspected on November 7, 2026
 
 The project aims to provide free peer tutoring. The current eligibility policy is **self-declared student, age 18 or older**. The university models store those two declarations separately; there is no birth-date collection or independent enrollment check. There is also no university-membership eligibility gate in registration or JWT login yet. Today's JWT login rule is an active account with a verified **login email**.
 
-The backend implements registration, login-email verification, JWT authentication, university membership and email verification, courses, tutor applications with admin review, and online one-on-one session creation/browsing/owner history. The React frontend remains a local-data demonstration, unconnected to these backend flows. Membership editing/deletion, frontend verification links, production email delivery, bookings, group sessions, and cancellation endpoints remain future work.
+The backend implements registration, login-email verification, JWT authentication, university membership and email verification, courses, tutor applications with admin review, online one-on-one sessions, and one-place bookings. The React frontend remains a local-data demonstration, unconnected to these backend flows. Membership editing/deletion, frontend verification links, production email delivery, group sessions, and cancellation endpoints remain future work.
 
 ## 1. Project structure, dependencies, and environment variables
 
@@ -16,7 +16,7 @@ Start with [README.md](../README.md), [backend/Pipfile](../backend/Pipfile), [ba
 | `backend/config/` | Project settings, root URL routing, and server entry points. |
 | `backend/accounts/` | Users, registration, verification emails, JWT endpoints, and tests. |
 | `backend/universities/` | Universities, approved domains, membership API, admin, and tests. |
-| `backend/tutoring/` | Courses, tutor applications, session scheduling/browsing, database constraints, API, admin, and tests. |
+| `backend/tutoring/` | Courses, tutor applications, session/booking scheduling, history/privacy, database constraints, API, admin, and tests. |
 | `frontend/` | React/Vite interface and its separate JavaScript dependency files. |
 | `compose.yaml` | Runs the local PostgreSQL service. Django itself runs on the host. |
 | `docs/` | This explanation and the command/result history. |
@@ -197,6 +197,8 @@ The two pieces produce `/api/accounts/register/`. Inherited `as_view()` turns a 
 | `POST /api/tutoring/sessions/` | Create an approved eligible tutor's future one-on-one online session; 201 with owner fields. |
 | `GET /api/tutoring/sessions/` | Browse future scheduled sessions with currently valid tutor/course eligibility; no meeting URL or email fields. |
 | `GET /api/tutoring/sessions/mine/` | Read only the current tutor's sessions, including private URLs and historical/cancelled records. |
+| `POST /api/tutoring/bookings/` | Confirm one available session for the eligible authenticated student; 201. |
+| `GET /api/tutoring/bookings/mine/` | Read only the current student's booking history, with meeting links conditionally included. |
 
 The output serializer is intentionally smaller than the user model:
 
@@ -205,7 +207,7 @@ fields = ("id", "email", "first_name", "last_name", "email_verified")
 read_only_fields = fields
 ```
 
-`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. University routes are included under `api/universities/`; tutoring course/application/session routes are included under `api/tutoring/`. Booking routes have not been built.
+`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. University routes are included under `api/universities/`; tutoring course/application/session/booking routes are included under `api/tutoring/`. There are no cancellation routes yet.
 
 ## 5. Registration: request to database to response
 
@@ -539,19 +541,19 @@ For an application, the submitted owner, course, grade, explanation, submission 
 
 Approval is checked during model form validation and again under database locks during admin saving. An inactive course, university mismatch, or lost user/membership/domain eligibility prevents approval. If eligibility changes after the form validates, the admin save is rolled back and a controlled message is shown. This second check is necessary because a form validation result can become stale before persistence.
 
-Existing approved rows are not automatically rewritten when eligibility later changes. Session creation and public session browsing now recheck current eligibility and exact-course approval instead of treating historical approval as permanent eligibility. Future booking actions must do the same. Trusted ORM/bulk writes can bypass admin policy and Python validation; database uniqueness/grade/status constraints still apply.
+Existing approved rows are not automatically rewritten when eligibility later changes. Session creation, public browsing, booking creation, and booking meeting-link access recheck current eligibility and exact-course approval instead of treating historical approval as permanent eligibility. Trusted ORM/bulk writes can bypass admin policy and Python validation; database uniqueness/grade/status constraints still apply.
 
 The generated [tutoring initial migration](../backend/tutoring/migrations/0001_initial.py) depends on the university initial migration and the configured user model. It creates two models plus the four constraints above. At the implementation checkpoint, the inspected development plan listed only `tutoring.0001_initial`, and Codex did not apply it or populate development courses/applications. The user subsequently confirmed that **the migration was applied** and **TEST101 was created under William Paterson University through admin**. These are user-reported updates, not a fresh independent database inspection.
 
 **User-confirmed manual application results:** an application was created through the API with pending status; admin approval changed it to approved; application GET returned the approved status, review timestamp, and review note. No HTTP statuses or reviewer identity were reported for these checks, so none are claimed. These results were reported by the user, not independently observed by Codex.
 
-**Course-list testing is not confirmed.** Manual course browsing/filtering and other application failure/ownership/eligibility checks remain pending. For those checks, use a valid access JWT to browse/filter; test invalid eligibility/university/grade/explanation and duplicates, and confirm another user cannot retrieve the application. These are remaining instructions, not observed outcomes. No personal details, credentials, or tokens are recorded. No frontend integration, bookings, notifications, or upload handling were added.
+**Course-list testing is not confirmed.** Manual course browsing/filtering and other application failure/ownership/eligibility checks remain pending. For those checks, use a valid access JWT to browse/filter; test invalid eligibility/university/grade/explanation and duplicates, and confirm another user cannot retrieve the application. These are remaining instructions, not observed outcomes. No personal details, credentials, or tokens are recorded. No frontend integration, notifications, or upload handling were added.
 
 ### Online one-on-one tutoring sessions
 
 [TutoringSession](../backend/tutoring/models.py) links a tutor (the custom user) to one protected course. It stores a required `topic`, optional `description`, timezone-aware `start_at`/`end_at`, a required manually supplied `meeting_url`, scheduled/cancelled status, and creation/update timestamps. Tutor deletion cascades to their sessions; referenced courses are protected. The database checks valid status and `end_at > start_at`, and indexes support tutor-schedule and future-browse queries. The model supports cancelled records for future policy work, but no cancellation write endpoint exists.
 
-[SessionSubmissionSerializer](../backend/tutoring/session_serializers.py) accepts only `course`, `topic`, optional `description`, `start_at`, `end_at`, and `meeting_url`. Datetimes must include an explicit offset or `Z`; naive inputs are rejected. Topic is trimmed and must not be blank. Client-supplied tutor, status, capacity, or timestamp fields are rejected. The server derives the tutor from `request.user` and always creates scheduled status. This version has no modality/capacity selector: sessions are online and one-on-one only, with booking enforcement still future work.
+[SessionSubmissionSerializer](../backend/tutoring/session_serializers.py) accepts only `course`, `topic`, optional `description`, `start_at`, `end_at`, and `meeting_url`. Datetimes must include an explicit offset or `Z`; naive inputs are rejected. Topic is trimmed and must not be blank. Client-supplied tutor, status, capacity, or timestamp fields are rejected. The server derives the tutor from `request.user` and always creates scheduled status. This version has no modality/capacity selector: sessions are online and one-on-one only, and booking constraints now enforce one confirmed place.
 
 #### Creation rules and the transaction lock
 
@@ -559,7 +561,7 @@ POST `/api/tutoring/sessions/` requires the existing Bearer JWT and current univ
 
 Locking only matching session rows would not be enough: two simultaneous requests could both see an empty schedule. A tutor user row always exists, so all session creates for that tutor serialize even when they target different courses. The second request waits and then checks the first request's committed schedule. Keeping the course lock order aligned also avoids a course foreign-key/user-lock inversion with existing application/admin write paths. Eligibility/approval are freshly read under the transaction; later changes are not permanent guarantees, which is why browsing rechecks validity too.
 
-Creation requires an active course/university, membership at that course's university, and a current approved tutor application for that **exact course**. Start must still be in the future after waiting for locks. Duration is **30–90 minutes inclusive**. No scheduled tutor session may overlap or leave less than 15 minutes before/after another; cancelled sessions do not block scheduling. The conflict query uses strict comparisons:
+Creation requires an active course/university, membership at that course's university, and a current approved tutor application for that **exact course**. Start must still be in the future after waiting for locks. Duration is **30–90 minutes inclusive**. A person's scheduled tutoring sessions and confirmed bookings on scheduled sessions share one conflict check: they cannot overlap or leave less than 15 minutes before/after one another. Cancelled bookings/sessions do not block scheduling. The conflict query uses strict comparisons:
 
 ```python
 start_at__lt=session.end_at + gap,
@@ -576,7 +578,7 @@ Here `gap` is 15 minutes. Exactly 15 minutes is allowed; 14 minutes 59 seconds i
 
 #### Browsing versus owner history
 
-GET `/api/tutoring/sessions/` requires authentication and current **viewer** university eligibility. A student at another approved university may browse without matching the tutor's university. [browsable_sessions()](../backend/tutoring/sessions.py) selects only future scheduled rows and checks the **tutor's** current active/login-verified account, verified university membership, both declarations, active exact approved domain, membership/course university match, active course/university, and approved exact-course application. Ongoing, past, cancelled, or newly ineligible tutor sessions are hidden.
+GET `/api/tutoring/sessions/` requires authentication and current **viewer** university eligibility. A student at another approved university may browse without matching the tutor's university. [browsable_sessions()](../backend/tutoring/sessions.py) selects only future scheduled rows and checks the **tutor's** current active/login-verified account, verified university membership, both declarations, active exact approved domain, membership/course university match, active course/university, and approved exact-course application. Ongoing, past, cancelled, filled, or newly ineligible tutor sessions are hidden. A confirmed booking fills a session even if its student's eligibility later changes; no automatic cancellation/freeing policy was introduced.
 
 The query uses joins, correlated `Exists` checks for domain/approval, and `select_related("tutor", "course__university")`. It does not loop over results calling the eligibility helper or fetch related names one row at a time. Optional `?course=<ID>` and `?university=<ID>` filters combine exactly; invalid IDs return 400, unknown IDs give an empty list. **Equal course titles across schools are not yet equivalent shared subjects.** Filtering one school's course ID does not include another school's similarly named course.
 
@@ -596,7 +598,62 @@ The reviewed [0002_tutoringsession migration](../backend/tutoring/migrations/000
 
 These results and the migration application were reported by the user, not independently observed by Codex. No HTTP statuses are inferred, and no credentials, tokens, or meeting URL values are included.
 
-**Pending checks/policies/features:** other manual session boundary/failure, filter, cross-university, and historical/cancelled-record checks; bookings; cancellation endpoints; group sessions; daily/weekly session caps; automatic old-session deletion; notifications; shared subjects/course equivalence; Google APIs; and frontend integration. There are no hidden caps or cleanup jobs. Only the specific manual outcomes above are confirmed; course-list testing remains unconfirmed.
+**Pending checks/policies/features:** other manual session boundary/failure, filter, cross-university, and historical/cancelled-record checks; manual booking checks; cancellation endpoints; group sessions; daily/weekly session caps; automatic old-session deletion; notifications; shared subjects/course equivalence; Google APIs; and frontend integration. There are no hidden caps or cleanup jobs. Only the specific manual outcomes above are confirmed; course-list testing remains unconfirmed.
+
+### One-on-one bookings and private meeting-link access
+
+[Booking](../backend/tutoring/models.py) links a student to one protected `TutoringSession`. A student can have multiple bookings, while a one-on-one session can have **at most one confirmed booking**. The model stores confirmed/cancelled status (default confirmed), `created_at`, `updated_at`, and nullable `cancelled_at`. Student deletion cascades to their bookings; any booking, including cancelled history, protects its referenced session from deletion.
+
+The database has a valid-status check and two partial unique constraints:
+
+```python
+models.UniqueConstraint(fields=("session",), condition=models.Q(status="confirmed"),
+                        name="one_confirmed_booking_per_session")
+models.UniqueConstraint(fields=("student", "session"), condition=models.Q(status="confirmed"),
+                        name="one_confirmed_booking_per_student_session")
+```
+
+"Partial" means the uniqueness rule applies only to rows matching the condition. Cancelled records can coexist and remain history; they do not fill a place. The session-only constraint is stronger than the student/session constraint for this one-place version, but both are explicitly enforced. No cancellation endpoint or automatic cancellation timestamp update was added.
+
+#### Creating a booking and preventing conflicts in both roles
+
+POST `/api/tutoring/bookings/` uses the existing JWT authenticator and `IsAuthenticated`. [BookingSubmissionSerializer](../backend/tutoring/booking_serializers.py) accepts **only `session`**, a positive session ID. Client student/status/timestamp fields are rejected. [create_booking()](../backend/tutoring/bookings.py) derives the student from the authenticated user and sets confirmed status on the server.
+
+The service rechecks current student eligibility, rejects self-booking, and requires the session to remain scheduled and future. It rechecks the tutor's current eligibility, membership at the course university, exact-course approved application, and active course/university. The student can attend from a different approved university. Filled sessions and conflicting commitments are rejected. Invalid/unavailable bookings, including missing university eligibility, produce controlled 400 errors; invalid/missing JWT authentication remains 401. Success returns 201 with the student's booking response, never an editable owner selector.
+
+[scheduling.py](../backend/tutoring/scheduling.py) shares the gap rule between booking and tutoring creation. It checks both scheduled tutoring sessions and confirmed student bookings whose sessions remain scheduled. Overlap or less than 15 minutes before/after a commitment fails; exactly 15 minutes is allowed. This works in both directions: booking cannot conflict with teaching, and new teaching cannot conflict with an existing booking. Cancelled bookings or sessions do not block time. No per-day/per-week caps were added.
+
+Both write paths now use this lock order inside `transaction.atomic()`:
+
+1. Lock the single target course first, preserving the existing course-before-user order of application/admin writes.
+2. Lock all relevant user rows in **ascending user ID order**, never by student/tutor role. Session creation locks its tutor; booking locks its student and session tutor.
+3. Booking then locks/reloads the target session and checks that its course/tutor still match the initial lookup. If they changed, it rejects rather than acquiring a different course/user out of order.
+4. After acquiring locks, recheck eligibility, approval, availability, future time, filled status, and conflicts before saving/committing.
+
+The shared user row serializes one person's commitments across different courses and across student/tutor roles, including empty schedules. Course/session locks serialize availability on one place; sorted user locks prevent reciprocal role ordering from causing a cycle. Current writers touch only one course each; any future multi-course write must preserve a reviewed deterministic course order before user locks. These rules apply to the provided services, not arbitrary raw ORM code.
+
+Database partial uniqueness is the final safeguard against duplicate places, including writers that do not honor the service locks. After explicit model validation, booking save is wrapped in an **inner** atomic block; expected `IntegrityError` is caught only after that savepoint exits and rolls back, then converted to a controlled validation error. The surrounding transaction stays usable and failed requests leave no partial request writes.
+
+#### History stays visible; link access is re-evaluated
+
+GET `/api/tutoring/bookings/mine/` requires JWT authentication and scopes every lookup to `request.user`, ignoring client student selectors. It returns only that student's booking/session statuses, course ID/code/title, tutor ID/name, topic, start/end, and booking creation/update/cancellation timestamps. It includes historical/cancelled rows even if university eligibility or approval changes. Existing active/login-verified JWT account requirements still apply; this endpoint does not bypass account authentication.
+
+The `meeting_url` key is included **only** when the booking is confirmed, the session remains scheduled, the current student is university-eligible, and the tutor remains eligible/approved for the active exact course/university. Otherwise that key is omitted entirely while the history row remains visible. No email fields are exposed, and blank tutor names use `Tutor` rather than a login-email fallback. There is no additional past-session link cutoff in this version: a historical confirmed/scheduled record can retain a link while those conditions remain valid. Cancellation/access-expiry policy remains future work.
+
+[booking_views.py](../backend/tutoring/booking_views.py) checks student eligibility once per response and annotates tutor/session access using the same SQL eligibility/approval query as browsing, without its future/available filter. It uses `select_related` for session/course/tutor rather than fetching them per row. Filled sessions disappear from available-session browsing, but the tutor's existing `/sessions/mine/` owner endpoint remains unchanged and retains private URLs/history. Booking responses use `Cache-Control: no-store`.
+
+Booking admin is read-only inspection: creation/edit/deletion and actions are disabled even for superusers. The reviewed [0003_booking migration](../backend/tutoring/migrations/0003_booking.py) depends on the session migration and configured user model and creates Booking with its three constraints. It was left unapplied at the implementation checkpoint; the user subsequently confirmed that **it was applied locally**. Codex did not reset or populate development data during implementation.
+
+**User-confirmed manual booking results (recorded November 9, 2026):**
+
+- A verified Example University student browsed a William Paterson University session. The browse response omitted the meeting link.
+- `POST /api/tutoring/bookings/` created a confirmed booking.
+- `GET /api/tutoring/bookings/mine/` showed the confirmed booking and its meeting link.
+- `GET /api/tutoring/sessions/` returned `[]` after the only available session was filled.
+
+These results and the local migration application were reported by the user, not independently observed by Codex. No HTTP statuses are inferred, and no email addresses, token values, or meeting URL values are included.
+
+**Other manual booking checks remain pending:** self/filled/unavailable rejection, overlaps and the exact 15-minute boundary, ownership isolation, eligibility-loss/link withholding, and unchanged tutor owner history. Loss of university eligibility/approval should retain history but remove the meeting URL; that is a remaining instruction, not an additional confirmed outcome. No cancellation endpoints, notifications, groups, caps, automatic deletion, meeting APIs, or frontend were added.
 
 ## 10. Automated tests and manual Insomnia checks
 
@@ -637,6 +694,8 @@ The original model/admin combined run passed 88 tests on November 4, followed by
 For session creation/browsing, the final complete backend run passed **189 tests in 117.663 seconds**, including 32 new [session tests](../backend/tutoring/tests_sessions.py). Django's system check passed and the migration-drift check reported no changes. Tests used a separate PostgreSQL database, which was destroyed afterward. Initial database connection timeouts prevented the first test attempt and migration-plan inspection; after the user reported the service healthy, the retry succeeded. A process-local five-second connection timeout bounded those waits without changing persistent database settings.
 
 Session tests exercise JWT/ownership rules, current eligibility and approvals, inactive institutions/domains/courses, timezone-aware input, future start, inclusive 30/90-minute duration, Meet URL structure, overlaps, gaps immediately below/exactly at 15 minutes, cancelled/history behavior, cross-university browsing and exact filters, private-link separation, read-only admin, and database constraints. Two separate-connection concurrency cases (same course and different courses for one tutor) each produced one 201, one 400, and one stored session. A query-count test confirms browsing 11 rows uses the same number of queries as browsing one. PostgreSQL query compilation and a small offline URL validation smoke check also passed. These automated results are separate from the user-confirmed manual session results above; other manual checks remain pending.
+
+The booking implementation passed **all 215 backend tests in 82.532 seconds**, including 26 new [booking tests](../backend/tutoring/tests_bookings.py). Django's system check and migration-drift check passed, and the separate PostgreSQL test database was destroyed afterward. Coverage includes cross-university booking, ownership/authentication, current student/tutor eligibility, exact-course approval, self/filled/past/cancelled rejection, overlap and exact 15-minute boundaries, student/tutor schedule conflicts in both directions, history/link privacy, partial unique constraints, race-error rollback, and read-only admin. Booking history with six rows uses the same query count as one row. All three required independent-connection races produced exactly one 201 and one controlled 400, with one successful commitment: competing students for one place, one student's conflicting bookings on different courses, and booking versus tutoring creation for the same person. These are automated results, distinct from the specifically user-confirmed manual booking results above; other manual checks remain pending.
 
 ### Manual local flow in Insomnia
 

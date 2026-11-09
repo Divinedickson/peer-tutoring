@@ -1,6 +1,3 @@
-from datetime import timedelta
-
-from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Value
@@ -9,7 +6,8 @@ from django.utils import timezone
 
 from universities.eligibility import require_university_eligibility
 from universities.models import UniversityEmailDomain
-from .models import Course, TutorCourseApproval, TutoringSession
+from .models import Booking, Course, TutorCourseApproval, TutoringSession
+from .scheduling import has_commitment_conflict, lock_users
 
 
 def create_tutoring_session(user, **data):
@@ -17,9 +15,7 @@ def create_tutoring_session(user, **data):
         # Keep the existing course-before-user order used by application/admin
         # writes, avoiding a course-FK/user-lock deadlock with those paths.
         course = Course.objects.select_for_update().get(pk=data.pop("course").pk)
-        tutor = get_user_model().objects.select_for_update().filter(pk=user.pk).first()
-        if tutor is None:
-            raise ValidationError("The tutor account is no longer available.")
+        tutor = lock_users(user.pk)[user.pk]
         # The tutor row is locked BEFORE rechecking any eligibility, approval,
         # or schedule rule. It serializes creates even across different courses
         # and when there are no existing session rows to lock.
@@ -32,17 +28,13 @@ def create_tutoring_session(user, **data):
         session.full_clean()
         if session.start_at <= timezone.now():
             raise ValidationError("The session must start in the future.")
-        gap = timedelta(minutes=15)
-        if TutoringSession.objects.filter(
-            tutor=tutor, status=TutoringSession.Status.SCHEDULED,
-            start_at__lt=session.end_at + gap, end_at__gt=session.start_at - gap,
-        ).exists():
-            raise ValidationError("Scheduled tutor sessions must have at least 15 minutes between them.")
+        if has_commitment_conflict(tutor.pk, session.start_at, session.end_at):
+            raise ValidationError("Scheduled tutoring and confirmed bookings must have at least 15 minutes between them.")
         session.save()
         return session
 
 
-def browsable_sessions():
+def valid_tutor_sessions():
     # All tutor/domain/approval checks remain in this query, not Python loops.
     email = Lower(Trim("tutor__university_membership__university_email"))
     approved = TutorCourseApproval.objects.filter(
@@ -53,7 +45,7 @@ def browsable_sessions():
         domain=OuterRef("_membership_domain"),
     )
     return TutoringSession.objects.filter(
-        start_at__gt=timezone.now(), status="scheduled", course__is_active=True,
+        status="scheduled", course__is_active=True,
         course__university__is_active=True, tutor__is_active=True, tutor__email_verified=True,
         tutor__university_membership__email_verified=True,
         tutor__university_membership__current_student_confirmed=True,
@@ -63,3 +55,8 @@ def browsable_sessions():
         _email_at=StrIndex(email, Value("@")),
         _membership_domain=Substr(email, StrIndex(email, Value("@")) + 1),
     ).filter(_email_at__gt=0).filter(Exists(approved), Exists(domain)).select_related("tutor", "course__university")
+
+
+def browsable_sessions():
+    filled = Booking.objects.filter(session_id=OuterRef("pk"), status="confirmed")
+    return valid_tutor_sessions().filter(start_at__gt=timezone.now()).filter(~Exists(filled))

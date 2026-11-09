@@ -127,3 +127,27 @@ class TutoringSession(models.Model):
     def __str__(self):
         # Do not expose a private meeting URL or the user's email in labels.
         return f"Session {self.pk}: {self.topic}"
+
+
+class Booking(models.Model):
+    class Status(models.TextChoices):
+        CONFIRMED = "confirmed", "Confirmed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="student_bookings")
+    session = models.ForeignKey(TutoringSession, on_delete=models.PROTECT, related_name="bookings")
+    status = models.CharField(max_length=9, choices=Status.choices, default=Status.CONFIRMED)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+        constraints = [
+            models.CheckConstraint(condition=models.Q(status__in=("confirmed", "cancelled")), name="valid_booking_status"),
+            models.UniqueConstraint(fields=("session",), condition=models.Q(status="confirmed"), name="one_confirmed_booking_per_session"),
+            models.UniqueConstraint(fields=("student", "session"), condition=models.Q(status="confirmed"), name="one_confirmed_booking_per_student_session"),
+        ]
+
+    def __str__(self):
+        return f"Booking {self.pk} for session {self.session_id} ({self.status})"

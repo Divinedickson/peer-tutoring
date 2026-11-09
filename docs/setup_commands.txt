@@ -1440,3 +1440,141 @@ During implementation, Codex installed no dependencies, ran no Docker commands,
 and applied no development migrations. No Git staging, commits, or pushes were
 performed. No .env contents, credentials, actual
 tokens, private meeting links, or personal email addresses were reported.
+
+31. BACKEND ONE-ON-ONE BOOKINGS - AUTOMATED CHECKS COMPLETED
+November 7, 2026. Initial Git status was clean. Existing sessions, scheduling,
+university eligibility, JWT authentication, tests, and documentation were
+inspected. Existing owner session history and all earlier routes were preserved.
+
+Booking model:
+- student references AUTH_USER_MODEL (CASCADE); session uses PROTECT.
+- Status confirmed/cancelled, default confirmed; created_at, updated_at, nullable
+  cancelled_at. Cancelled records remain history; no cancellation endpoint or
+  automatic cancelled_at updater was added.
+- Database allowed-status check plus two conditional unique constraints for
+  confirmed rows: one per session and one per student/session. The former is
+  stronger for one-place capacity, but both are explicitly enforced. Cancelled
+  rows are outside these constraints and can coexist with a later confirmation.
+- Any booking protects its referenced session, including cancelled history.
+
+POST /api/tutoring/bookings/:
+- Requires existing JWT and IsAuthenticated; accepts only session (positive ID).
+  Student and confirmed status are derived server-side. Ownership/status/audit
+  field injection and unknown inputs return controlled 400 errors.
+- Rechecks current student university eligibility, disallows self-booking,
+  requires a scheduled future session, and checks current tutor eligibility,
+  membership/course university match, exact-course approval, and active course/
+  university/domain. Student membership may be at a different approved university.
+- Filled or otherwise invalid/unavailable bookings return controlled 400 errors,
+  including failed university eligibility. Missing/invalid JWT is still 401.
+  Success returns 201 using the student's booking response shape.
+- Shared conflict checks cover confirmed student bookings on scheduled sessions
+  AND the same person's own scheduled tutoring. Overlap or less than 15 minutes
+  before/after fails; exactly 15 is valid. Cancelled bookings or sessions do not
+  block a commitment. No time caps were added.
+- Session creation now uses the same conflict check, preventing the reverse
+  direction: teaching cannot be created over an existing student booking.
+
+Shared lock order and race handling:
+- Both services use transaction.atomic() and lock the single course first,
+  preserving the existing application/admin course-before-user order.
+- scheduling.lock_users() then locks relevant users in ascending database ID
+  order, never student-first/tutor-first role order. Session creation locks its
+  tutor; booking locks both student and target tutor. Missing accounts fail
+  validation. This serializes shared-person commitments even across courses.
+- Booking then locks/reloads the session. It rejects a changed course/tutor
+  binding instead of locking a new course/user out of order. After acquiring
+  locks, it rechecks eligibility, approval, future/scheduled status, filled
+  status, and conflicts before validating/saving the confirmed record.
+- A shared tutor/session protects the place, and a shared student/tutor user
+  row protects that person's schedule. Locks exist even for an empty schedule.
+  Current service writes touch one course; future multi-course writers must
+  retain a reviewed deterministic course order before user locks.
+- Database partial unique constraints are final safeguards. The actual save
+  has an inner atomic savepoint; expected IntegrityError is caught only after
+  leaving that inner block and converted to a controlled validation error.
+  The failed request rolls back its writes without leaving an unusable outer
+  transaction. No SQL/constraint details are returned to clients.
+- Trusted raw ORM writes can bypass the service's Python schedule/eligibility
+  rules. Database status/partial uniqueness constraints still apply; no database
+  exclusion constraint or second admin write path was added.
+
+GET /api/tutoring/bookings/mine/:
+- JWT required; returns only request.user's student history. Client student
+  selectors cannot expose another student's bookings. No all-bookings list.
+- Fields: booking/session IDs and statuses, course ID/code/title, tutor ID/name,
+  topic, start/end, booking created_at/updated_at/cancelled_at.
+- meeting_url is present only for a confirmed booking whose session remains
+  scheduled, with currently eligible student/tutor, valid exact-course approval,
+  and active course/university/domain. Otherwise the key is omitted entirely.
+- Historical/cancelled records remain visible when university eligibility or
+  approval changes; links are withheld if access fails. Existing account JWT
+  active/login-verified requirements still apply. There is no added past-session
+  link cutoff: confirmed scheduled historical records may retain access while
+  all stated eligibility/approval conditions remain valid.
+- No email fields or email fallback names are exposed. Student eligibility is
+  checked once per response; tutor access uses an Exists query annotation with
+  select_related session/course/tutor, avoiding per-record eligibility queries.
+  Responses use Cache-Control: no-store.
+
+Available-session browsing now excludes any session with a confirmed booking.
+A confirmed booking still fills its place if the student's eligibility changes;
+there is no automatic cancellation/freeing policy. Cancelled bookings do not
+fill places. The tutor's sessions/mine/ history and private URLs are preserved.
+Booking admin is read-only; even superusers cannot create/edit/delete or use
+bulk actions there to bypass booking rules.
+
+Commands run from backend/ with a process-local PGCONNECT_TIMEOUT=5 restored
+afterward (no persistent database settings changed):
+pipenv run python manage.py makemigrations tutoring
+pipenv run python manage.py check
+pipenv run python manage.py migrate --plan
+pipenv run python manage.py test
+pipenv run python manage.py makemigrations --check --dry-run
+
+Actual results:
+- Generated/reviewed tutoring/migrations/0003_booking.py: one CreateModel
+  operation with the declared fields/FKs, status check, and both conditional
+  unique constraints. Depends on tutoring.0002_tutoringsession and swappable
+  AUTH_USER_MODEL. No seed/data operations.
+- migrate --plan lists ONLY tutoring.0003_booking. NOT applied to development.
+- All 215 backend tests passed in 82.532 seconds (OK), including 26 new booking
+  tests. Django created/destroyed its separate PostgreSQL test database; test
+  migrations were applied only there. Development data was not reset/populated.
+- Tests cover successful cross-university booking, ownership/JWT/eligibility,
+  self/filled/past/cancelled rejection, current approval/course/domain checks,
+  overlaps and exact/sub-15-minute gaps, teaching/student conflicts in both
+  directions, cancelled/history retention, conditional meeting-link privacy,
+  database constraints, controlled uniqueness failure/rollback, read-only admin,
+  and fixed query count (six history rows versus one).
+- Three independent-connection concurrency tests each returned exactly one
+  201 and one controlled 400: two students for one place; one student booking
+  conflicting sessions on different courses; and session creation versus
+  booking by the same person. Each left exactly one successful commitment.
+- Django system check: no issues (0 silenced). Migration drift check:
+  No changes detected. git diff --check and documentation link/fence checks passed.
+
+User-confirmed manual booking results (recorded November 9, 2026):
+- tutoring.0003_booking was applied locally.
+- A verified Example University student browsed a William Paterson University
+  session. The browse response omitted the meeting link.
+- POST /api/tutoring/bookings/ created a confirmed booking.
+- GET /api/tutoring/bookings/mine/ showed the confirmed booking and its
+  meeting link.
+- GET /api/tutoring/sessions/ returned [] after the only available session
+  was filled.
+These results were reported by the user, not independently observed by Codex.
+No HTTP statuses are inferred. No email addresses, token values, or meeting
+URL values are recorded. This supersedes the migration-pending checkpoint
+above; earlier automated and manual results are preserved.
+
+PENDING: other manual ownership, eligibility-loss/link withholding,
+self/filled/unavailable rejection, conflict/boundary, and tutor owner-history
+checks. Only the specific manual outcomes above are confirmed.
+
+Not implemented: cancellation endpoints, notifications, groups, session caps,
+automatic deletion, meeting APIs, shared subjects, or frontend changes.
+During implementation, Codex installed no dependencies, ran no Docker commands,
+and applied no development migrations. No Git staging, commits, or pushes were
+performed. No .env contents, credentials, actual
+tokens, private meeting URLs, or personal email addresses included in reports.
