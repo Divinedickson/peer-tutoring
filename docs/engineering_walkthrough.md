@@ -1,10 +1,10 @@
 # Engineering walkthrough
 
-This guide explains the code in this repository as inspected on November 7, 2026. Read it alongside [setup_commands.txt](setup_commands.txt), which records commands, historical checkpoints, test outcomes, and user-confirmed manual checks. Earlier checkpoints describe earlier behavior; later entries may supersede them. This guide describes the current implementation, without changing that history.
+This guide explains the code in this repository as inspected on November 9, 2026. Read it alongside [setup_commands.txt](setup_commands.txt), which records commands, historical checkpoints, test outcomes, and user-confirmed manual checks. Earlier checkpoints describe earlier behavior; later entries may supersede them. This guide describes the current implementation, without changing that history.
 
 The project aims to provide free peer tutoring. The current eligibility policy is **self-declared student, age 18 or older**. The university models store those two declarations separately; there is no birth-date collection or independent enrollment check. There is also no university-membership eligibility gate in registration or JWT login yet. Today's JWT login rule is an active account with a verified **login email**.
 
-The backend implements registration, login-email verification, JWT authentication, university membership and email verification, courses, tutor applications with admin review, online one-on-one sessions, and one-place bookings. The React frontend remains a local-data demonstration, unconnected to these backend flows. Membership editing/deletion, frontend verification links, production email delivery, group sessions, and cancellation endpoints remain future work.
+The backend implements registration, login-email verification, JWT authentication, university membership and email verification, courses, tutor applications with admin review, online one-on-one sessions, and one-place bookings with student cancellation. The React frontend remains a local-data demonstration, unconnected to these backend flows. Membership editing/deletion, frontend verification links, production email delivery, group sessions, and tutor-side session cancellation remain future work.
 
 ## 1. Project structure, dependencies, and environment variables
 
@@ -199,6 +199,7 @@ The two pieces produce `/api/accounts/register/`. Inherited `as_view()` turns a 
 | `GET /api/tutoring/sessions/mine/` | Read only the current tutor's sessions, including private URLs and historical/cancelled records. |
 | `POST /api/tutoring/bookings/` | Confirm one available session for the eligible authenticated student; 201. |
 | `GET /api/tutoring/bookings/mine/` | Read only the current student's booking history, with meeting links conditionally included. |
+| `POST /api/tutoring/bookings/<booking_id>/cancel/` | Cancel only the authenticated student's booking; 200, including repeats. |
 
 The output serializer is intentionally smaller than the user model:
 
@@ -207,7 +208,7 @@ fields = ("id", "email", "first_name", "last_name", "email_verified")
 read_only_fields = fields
 ```
 
-`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. University routes are included under `api/universities/`; tutoring course/application/session/booking routes are included under `api/tutoring/`. There are no cancellation routes yet.
+`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. University routes are included under `api/universities/`; tutoring course/application/session/booking routes, including student booking cancellation, are included under `api/tutoring/`. Tutor-side session cancellation is not implemented.
 
 ## 5. Registration: request to database to response
 
@@ -598,7 +599,7 @@ The reviewed [0002_tutoringsession migration](../backend/tutoring/migrations/000
 
 These results and the migration application were reported by the user, not independently observed by Codex. No HTTP statuses are inferred, and no credentials, tokens, or meeting URL values are included.
 
-**Pending checks/policies/features:** other manual session boundary/failure, filter, cross-university, and historical/cancelled-record checks; manual booking checks; cancellation endpoints; group sessions; daily/weekly session caps; automatic old-session deletion; notifications; shared subjects/course equivalence; Google APIs; and frontend integration. There are no hidden caps or cleanup jobs. Only the specific manual outcomes above are confirmed; course-list testing remains unconfirmed.
+**Pending checks/policies/features:** other manual session boundary/failure, filter, cross-university, and historical/cancelled-record checks; unconfirmed manual booking/cancellation checks; tutor-side session cancellation; group sessions; daily/weekly session caps; automatic old-session deletion; notifications; shared subjects/course equivalence; Google APIs; and frontend integration. There are no hidden caps or cleanup jobs. Only the specific manual outcomes above are confirmed; course-list testing remains unconfirmed.
 
 ### One-on-one bookings and private meeting-link access
 
@@ -613,7 +614,7 @@ models.UniqueConstraint(fields=("student", "session"), condition=models.Q(status
                         name="one_confirmed_booking_per_student_session")
 ```
 
-"Partial" means the uniqueness rule applies only to rows matching the condition. Cancelled records can coexist and remain history; they do not fill a place. The session-only constraint is stronger than the student/session constraint for this one-place version, but both are explicitly enforced. No cancellation endpoint or automatic cancellation timestamp update was added.
+"Partial" means the uniqueness rule applies only to rows matching the condition. Cancelled records can coexist and remain history; they do not fill a place. The session-only constraint is stronger than the student/session constraint for this one-place version, but both are explicitly enforced. The student cancellation endpoint now records the server cancellation time on the first cancellation; there is no automatic cancellation job.
 
 #### Creating a booking and preventing conflicts in both roles
 
@@ -623,7 +624,7 @@ The service rechecks current student eligibility, rejects self-booking, and requ
 
 [scheduling.py](../backend/tutoring/scheduling.py) shares the gap rule between booking and tutoring creation. It checks both scheduled tutoring sessions and confirmed student bookings whose sessions remain scheduled. Overlap or less than 15 minutes before/after a commitment fails; exactly 15 minutes is allowed. This works in both directions: booking cannot conflict with teaching, and new teaching cannot conflict with an existing booking. Cancelled bookings or sessions do not block time. No per-day/per-week caps were added.
 
-Both write paths now use this lock order inside `transaction.atomic()`:
+Both creation paths use this lock order inside `transaction.atomic()`:
 
 1. Lock the single target course first, preserving the existing course-before-user order of application/admin writes.
 2. Lock all relevant user rows in **ascending user ID order**, never by student/tutor role. Session creation locks its tutor; booking locks its student and session tutor.
@@ -638,7 +639,7 @@ Database partial uniqueness is the final safeguard against duplicate places, inc
 
 GET `/api/tutoring/bookings/mine/` requires JWT authentication and scopes every lookup to `request.user`, ignoring client student selectors. It returns only that student's booking/session statuses, course ID/code/title, tutor ID/name, topic, start/end, and booking creation/update/cancellation timestamps. It includes historical/cancelled rows even if university eligibility or approval changes. Existing active/login-verified JWT account requirements still apply; this endpoint does not bypass account authentication.
 
-The `meeting_url` key is included **only** when the booking is confirmed, the session remains scheduled, the current student is university-eligible, and the tutor remains eligible/approved for the active exact course/university. Otherwise that key is omitted entirely while the history row remains visible. No email fields are exposed, and blank tutor names use `Tutor` rather than a login-email fallback. There is no additional past-session link cutoff in this version: a historical confirmed/scheduled record can retain a link while those conditions remain valid. Cancellation/access-expiry policy remains future work.
+The `meeting_url` key is included **only** when the booking is confirmed, the session remains scheduled, the current student is university-eligible, and the tutor remains eligible/approved for the active exact course/university. Otherwise that key is omitted entirely while the history row remains visible. No email fields are exposed, and blank tutor names use `Tutor` rather than a login-email fallback. There is no additional past-session link cutoff in this version: a historical confirmed/scheduled record can retain a link while those conditions remain valid. Student cancellation removes link access immediately through the cancelled status; tutor-side session cancellation and additional access-expiry policy remain future work.
 
 [booking_views.py](../backend/tutoring/booking_views.py) checks student eligibility once per response and annotates tutor/session access using the same SQL eligibility/approval query as browsing, without its future/available filter. It uses `select_related` for session/course/tutor rather than fetching them per row. Filled sessions disappear from available-session browsing, but the tutor's existing `/sessions/mine/` owner endpoint remains unchanged and retains private URLs/history. Booking responses use `Cache-Control: no-store`.
 
@@ -653,7 +654,32 @@ Booking admin is read-only inspection: creation/edit/deletion and actions are di
 
 These results and the local migration application were reported by the user, not independently observed by Codex. No HTTP statuses are inferred, and no email addresses, token values, or meeting URL values are included.
 
-**Other manual booking checks remain pending:** self/filled/unavailable rejection, overlaps and the exact 15-minute boundary, ownership isolation, eligibility-loss/link withholding, and unchanged tutor owner history. Loss of university eligibility/approval should retain history but remove the meeting URL; that is a remaining instruction, not an additional confirmed outcome. No cancellation endpoints, notifications, groups, caps, automatic deletion, meeting APIs, or frontend were added.
+**Other manual booking checks remain pending:** self/filled/unavailable rejection, overlaps and the exact 15-minute boundary, ownership isolation, eligibility-loss/link withholding, unchanged tutor owner history, repeat cancellation, and rebooking after cancellation. Loss of university eligibility/approval should retain history but remove the meeting URL; that is a remaining instruction, not an additional confirmed outcome. No tutor-side session cancellation, notifications, groups, caps, automatic deletion, meeting APIs, or frontend were added.
+
+#### Student cancellation: retain history and release the place
+
+POST `/api/tutoring/bookings/<booking_id>/cancel/` uses the existing JWT authentication and `IsAuthenticated`. Both the initial and locked booking lookups include the ID **and `request.user` as student**. Missing IDs and another student's IDs return the same controlled 404. The body is not an update payload: client owner/status/timestamp values are ignored, and cannot select another booking or override server fields. Only POST is supported.
+
+[cancel_booking()](../backend/tutoring/bookings.py) intentionally performs **no university eligibility check and no time-cutoff check**. Owners can release a booking after losing membership eligibility or even after the session's start/end. Course/domain deactivation or tutor approval loss does not block cancellation. Existing JWT account requirements still apply; this does not enable an inactive/login-unverified account to authenticate.
+
+Cancellation runs inside `transaction.atomic()` and follows the existing lock order: course first, student/tutor user rows in ascending ID order, target session, then the owned booking. It checks the session's course/tutor binding before proceeding, avoiding new locks out of order if a trusted writer changed those relationships. This serializes cancellation with creation/rebooking and simultaneous cancellation requests.
+
+The first cancellation sets `status=cancelled`, `cancelled_at` to server time, and updates `updated_at`; it retains the booking row and leaves the tutoring session scheduled. Repeating cancellation returns 200 for that same booking without any further write, preserving the original `cancelled_at` and `updated_at`. Both the cancellation response and later booking history omit `meeting_url` for the cancelled record, even if the student remains eligible. Cancellation response serialization does not require a university-eligibility check.
+
+Once cancellation commits, the partial unique place constraint no longer includes that row and the cancelled booking no longer blocks the student's schedule. An upcoming session reappears in available browsing **only if all the existing tutor/course/approval/eligibility rules still pass**. An eligible student can create a new confirmed booking; the cancelled record remains separate history. Concurrent booking may see a filled place before cancellation commits and return 400; a retry after successful cancellation can succeed if the place is still free. At most one confirmation remains allowed.
+
+No model or migration changes were needed. Tutor-side session cancellation is a separate pending task, as are notifications, groups, caps, cleanup, meeting APIs, and frontend integration.
+
+**User-confirmed manual cancellation results:**
+
+- The student cancelled their own booking.
+- The response showed `status=cancelled`, a `cancelled_at` timestamp, and no `meeting_url`. The tutoring session remained scheduled.
+- The booking remained in the student's history without a meeting URL.
+- The session reappeared in the available sessions list.
+
+These outcomes were reported by the user, not independently observed by Codex. No HTTP status is inferred, and no personal details, token values, or meeting URL values are recorded.
+
+**Remaining manual Insomnia checks:** repeat cancellation and confirm the same booking/timestamps; actually book the freed session again; test other/missing IDs (404), lost university eligibility, and a past session. These are pending reference expectations, not confirmed results. Do not share JWTs, private meeting links, or personal details.
 
 ## 10. Automated tests and manual Insomnia checks
 
@@ -696,6 +722,8 @@ For session creation/browsing, the final complete backend run passed **189 tests
 Session tests exercise JWT/ownership rules, current eligibility and approvals, inactive institutions/domains/courses, timezone-aware input, future start, inclusive 30/90-minute duration, Meet URL structure, overlaps, gaps immediately below/exactly at 15 minutes, cancelled/history behavior, cross-university browsing and exact filters, private-link separation, read-only admin, and database constraints. Two separate-connection concurrency cases (same course and different courses for one tutor) each produced one 201, one 400, and one stored session. A query-count test confirms browsing 11 rows uses the same number of queries as browsing one. PostgreSQL query compilation and a small offline URL validation smoke check also passed. These automated results are separate from the user-confirmed manual session results above; other manual checks remain pending.
 
 The booking implementation passed **all 215 backend tests in 82.532 seconds**, including 26 new [booking tests](../backend/tutoring/tests_bookings.py). Django's system check and migration-drift check passed, and the separate PostgreSQL test database was destroyed afterward. Coverage includes cross-university booking, ownership/authentication, current student/tutor eligibility, exact-course approval, self/filled/past/cancelled rejection, overlap and exact 15-minute boundaries, student/tutor schedule conflicts in both directions, history/link privacy, partial unique constraints, race-error rollback, and read-only admin. Booking history with six rows uses the same query count as one row. All three required independent-connection races produced exactly one 201 and one controlled 400, with one successful commitment: competing students for one place, one student's conflicting bookings on different courses, and booking versus tutoring creation for the same person. These are automated results, distinct from the specifically user-confirmed manual booking results above; other manual checks remain pending.
+
+Student cancellation passed **all 225 backend tests in 38.654 seconds**, including 10 new cancellation tests in the same booking test module. The separate PostgreSQL test database was destroyed afterward. System checks found no issues and migration drift reported no changes. Tests cover owner-only/missing lookup, JWT/method restrictions, server timestamps, exact repeat responses with preserved timestamps, lost/deleted membership, past sessions, inactive course/revoked approval, link removal, reappearing availability, and rebooking with retained history. Concurrent repeats both return 200 with the same cancellation data; cancellation racing with a new booking preserves the old cancelled record and at most one confirmed place, with a successful later retry if needed. The specific manual cancellation outcomes above are user-confirmed; the remaining manual checks are still pending.
 
 ### Manual local flow in Insomnia
 

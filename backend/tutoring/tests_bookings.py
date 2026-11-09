@@ -300,6 +300,112 @@ class BookingTests(TutoringFixture):
             self.assertEqual(method(self.url, {}, format="json").status_code, 405)
 
 
+    def test_cancel_retains_booking_and_session_removes_link_and_sets_server_time(self):
+        self.assertEqual(self.book().status_code, 201)
+        booking = Booking.objects.get()
+        before = timezone.now()
+        response = self.api.post(reverse("tutoring:booking-cancel", args=[booking.pk]), {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["id"], booking.pk)
+        self.assertEqual(response.data["status"], "cancelled")
+        self.assertNotIn("meeting_url", response.data)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        booking.refresh_from_db()
+        self.assertGreaterEqual(booking.cancelled_at, before)
+        self.assertLessEqual(booking.cancelled_at, timezone.now())
+        self.assertEqual(Booking.objects.count(), 1)
+        self.target.refresh_from_db()
+        self.assertEqual(self.target.status, "scheduled")
+        self.assertEqual(self.api.get(self.mine).data, [response.data])
+
+    def test_repeat_cancel_preserves_original_time_updated_at_and_response(self):
+        self.book()
+        booking = Booking.objects.get()
+        url = reverse("tutoring:booking-cancel", args=[booking.pk])
+        first = self.api.post(url, {}, format="json")
+        booking.refresh_from_db()
+        first_time, first_updated = booking.cancelled_at, booking.updated_at
+        with patch("tutoring.bookings.timezone.now", return_value=timezone.now() + timedelta(days=1)):
+            second = self.api.post(url, {}, format="json")
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.data, first.data)
+        booking.refresh_from_db()
+        self.assertEqual(booking.cancelled_at, first_time)
+        self.assertEqual(booking.updated_at, first_updated)
+
+    def test_cancel_missing_or_other_owner_is_same_404(self):
+        self.book()
+        booking = Booking.objects.get()
+        self.authenticate(self.new_student())
+        other = self.api.post(reverse("tutoring:booking-cancel", args=[booking.pk]), {}, format="json")
+        missing = self.api.post(reverse("tutoring:booking-cancel", args=[999999]), {}, format="json")
+        self.assertEqual(other.status_code, 404)
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(other.data, missing.data)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "confirmed")
+
+    def test_cancel_requires_jwt_and_only_post_is_allowed(self):
+        self.book()
+        url = reverse("tutoring:booking-cancel", args=[Booking.objects.get().pk])
+        for method in (self.api.get, self.api.put, self.api.patch, self.api.delete):
+            self.assertEqual(method(url).status_code, 405)
+        for header in (None, "Bearer invalid"):
+            self.api.credentials(**({} if header is None else {"HTTP_AUTHORIZATION": header}))
+            self.assertEqual(self.api.post(url, {}, format="json").status_code, 401)
+
+    def test_cancel_works_after_membership_deletion_or_eligibility_changes(self):
+        for field in ("email_verified", "current_student_confirmed", "age_18_or_older_confirmed"):
+            self.assertEqual(self.book().status_code, 201)
+            booking = Booking.objects.filter(status="confirmed").get()
+            UniversityMembership.objects.filter(pk=self.membership.pk).update(**{field: False})
+            response = self.api.post(reverse("tutoring:booking-cancel", args=[booking.pk]), {}, format="json")
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("meeting_url", response.data)
+            UniversityMembership.objects.filter(pk=self.membership.pk).update(**{field: True})
+        self.book()
+        booking = Booking.objects.filter(status="confirmed").get()
+        self.membership.delete()
+        self.assertEqual(self.api.post(reverse("tutoring:booking-cancel", args=[booking.pk]), {}, format="json").status_code, 200)
+
+    def test_cancel_has_no_time_cutoff_or_tutor_validity_requirement(self):
+        self.book()
+        booking = Booking.objects.get()
+        TutoringSession.objects.filter(pk=self.target.pk).update(start_at=timezone.now() - timedelta(days=2),
+            end_at=timezone.now() - timedelta(days=1, hours=23))
+        Course.objects.filter(pk=self.book_course.pk).update(is_active=False)
+        TutorCourseApproval.objects.filter(pk=self.tutor_approval.pk).update(status="rejected")
+        self.tutor_domain.delete()
+        self.assertEqual(self.api.post(reverse("tutoring:booking-cancel", args=[booking.pk]), {}, format="json").status_code, 200)
+
+    def test_cancel_frees_browse_place_and_allows_rebooking_without_removing_history(self):
+        self.book()
+        original = Booking.objects.get()
+        self.assertEqual(self.api.get(reverse("tutoring:sessions")).data, [])
+        self.assertEqual(self.api.post(reverse("tutoring:booking-cancel", args=[original.pk]), {}, format="json").status_code, 200)
+        self.assertEqual([row["id"] for row in self.api.get(reverse("tutoring:sessions")).data], [self.target.pk])
+        replacement = self.book()
+        self.assertEqual(replacement.status_code, 201)
+        self.assertNotEqual(replacement.data["id"], original.pk)
+        self.assertEqual(Booking.objects.count(), 2)
+        self.assertEqual(Booking.objects.filter(status="confirmed").count(), 1)
+        history = self.api.get(self.mine).data
+        self.assertNotIn("meeting_url", next(row for row in history if row["id"] == original.pk))
+
+    def test_cancel_body_cannot_change_other_records_or_choose_timestamp(self):
+        self.book()
+        booking = Booking.objects.get()
+        response = self.api.post(reverse("tutoring:booking-cancel", args=[booking.pk]), {
+            "student": self.tutor.pk, "status": "confirmed", "cancelled_at": "2000-01-01T00:00:00Z",
+        }, format="json")
+        self.assertEqual(response.status_code, 200)
+        booking.refresh_from_db()
+        self.assertEqual(booking.student_id, self.user.pk)
+        self.assertEqual(booking.status, "cancelled")
+        self.assertGreater(booking.cancelled_at.year, 2000)
+
+
 class BookingConcurrencyTests(TransactionTestCase):
     def setUp(self):
         self.university = University.objects.create(name="Concurrency University")
@@ -365,3 +471,56 @@ class BookingConcurrencyTests(TransactionTestCase):
                 "end_at": (self.start + timedelta(minutes=30)).isoformat(), "meeting_url": "https://meet.google.com/own-example"}),
         ])
         self.assertEqual(Booking.objects.count() + TutoringSession.objects.filter(tutor=self.student).count(), 1)
+
+    def test_concurrent_repeat_cancellation_keeps_one_original_timestamp(self):
+        booking = Booking.objects.create(student=self.student, session=self.target)
+        barrier = Barrier(2)
+        access = str(AccessToken.for_user(self.student))
+
+        def cancel():
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.credentials(HTTP_AUTHORIZATION="Bearer " + access)
+                barrier.wait(timeout=10)
+                response = client.post(reverse("tutoring:booking-cancel", args=[booking.pk]), {}, format="json")
+                return response.status_code, response.data
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: cancel(), range(2)))
+        self.assertEqual([status for status, _ in results], [200, 200])
+        self.assertEqual(results[0][1], results[1][1])
+        booking.refresh_from_db()
+        self.assertIsNotNone(booking.cancelled_at)
+        self.assertEqual(Booking.objects.count(), 1)
+
+    def test_concurrent_cancellation_and_new_booking_remain_consistent(self):
+        booking = Booking.objects.create(student=self.student, session=self.target)
+        barrier = Barrier(2)
+
+        def submit(cancel):
+            close_old_connections()
+            try:
+                user = self.student if cancel else self.student2
+                client = APIClient()
+                client.credentials(HTTP_AUTHORIZATION="Bearer " + str(AccessToken.for_user(user)))
+                barrier.wait(timeout=10)
+                url = reverse("tutoring:booking-cancel", args=[booking.pk]) if cancel else reverse("tutoring:bookings")
+                response = client.post(url, {} if cancel else {"session": self.target.pk}, format="json")
+                return response.status_code
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            cancelled, rebooked = list(executor.map(submit, (True, False)))
+        self.assertEqual(cancelled, 200)
+        self.assertIn(rebooked, (201, 400))
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "cancelled")
+        if rebooked == 400:
+            client = APIClient()
+            client.credentials(HTTP_AUTHORIZATION="Bearer " + str(AccessToken.for_user(self.student2)))
+            self.assertEqual(client.post(reverse("tutoring:bookings"), {"session": self.target.pk}, format="json").status_code, 201)
+        self.assertEqual(Booking.objects.filter(status="confirmed").count(), 1)

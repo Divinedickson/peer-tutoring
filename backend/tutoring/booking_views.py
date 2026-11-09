@@ -1,9 +1,11 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Exists, OuterRef
 from rest_framework.response import Response
+from rest_framework.exceptions import NotFound, ValidationError
 
 from universities.eligibility import require_university_eligibility
 from .booking_serializers import BookingHistorySerializer, BookingSubmissionSerializer
+from .bookings import cancel_booking
 from .models import Booking
 from .sessions import valid_tutor_sessions
 from .views import TutoringView
@@ -42,3 +44,19 @@ class MyBookingView(TutoringView):
         return Response(BookingHistorySerializer(
             booking_history(request.user), many=True, context=response_context(request),
         ).data)
+
+
+class CancelBookingView(TutoringView):
+    http_method_names = ["post"]
+
+    def post(self, request, booking_id):
+        try:
+            booking = cancel_booking(request.user, booking_id)
+        except Booking.DoesNotExist:
+            raise NotFound("Booking not found.") from None
+        except DjangoValidationError:
+            raise ValidationError({"detail": "Unable to cancel the booking. Please try again."}) from None
+        result = booking_history(request.user).get(pk=booking.pk)
+        # Cancelled records never grant meeting access. No eligibility check is
+        # needed to serialize the owner's cancellation result.
+        return Response(BookingHistorySerializer(result, context={"student_eligible": False}).data)

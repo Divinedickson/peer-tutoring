@@ -1578,3 +1578,76 @@ During implementation, Codex installed no dependencies, ran no Docker commands,
 and applied no development migrations. No Git staging, commits, or pushes were
 performed. No .env contents, credentials, actual
 tokens, private meeting URLs, or personal email addresses included in reports.
+
+32. STUDENT BOOKING CANCELLATION - AUTOMATED CHECKS COMPLETED
+November 9, 2026. Inspected existing booking/session services, shared lock
+order, serializers, JWT authentication, tests, and docs. Preserved unrelated
+work, including the pre-existing untracked root Pipfile. Changes are confined
+to backend booking code/tests/routing and the two project documentation files.
+
+POST /api/tutoring/bookings/<booking_id>/cancel/:
+- Requires existing JWT authentication and IsAuthenticated. The ID and
+  request.user scope both initial and locked booking lookups. Missing IDs or
+  another student's IDs return the same controlled 404. Only POST is supported.
+- No university eligibility, approval, or time-cutoff check: an owner can cancel
+  after losing/deleting membership, course/domain deactivation, tutor approval
+  loss, or session start/end. JWT's existing active/login-verified account rules
+  still apply. Body fields cannot override owner, status, or server timestamps.
+- Inside transaction.atomic(), lock course first, then student/tutor users in
+  ascending ID order, session, and owned booking. This preserves the creation
+  lock order; session course/tutor binding is rechecked before changing status.
+- First cancellation sets cancelled status, server cancelled_at, and updated_at.
+  The booking row is retained and tutoring session stays scheduled. Repeat
+  cancellation returns 200 with the same cancelled booking and no further write;
+  original cancelled_at and updated_at are preserved.
+- Returns 200 with the booking response, excluding meeting_url. Cancelled
+  records also omit the link from bookings/mine/ history. Responses retain
+  Cache-Control: no-store. No university eligibility query is needed for the
+  cancellation response itself.
+- Once committed, an otherwise eligible upcoming session reappears in browsing
+  and can be booked again. The old cancelled row remains history; a new booking
+  has a new ID and is subject to the existing unique confirmed-place constraints.
+  A simultaneous booking that ran before cancellation may return 400; retry
+  after cancellation can succeed if the place is still free.
+
+Commands run from backend/ (process-local PGCONNECT_TIMEOUT=5, restored afterward):
+pipenv run python manage.py test
+pipenv run python manage.py check
+pipenv run python manage.py makemigrations --check --dry-run
+
+Actual results:
+- All 225 backend tests passed in 38.654 seconds (OK), including 10 new
+  cancellation tests. Django created/destroyed its separate PostgreSQL test
+  database; no normal development records were reset or populated.
+- New coverage: first/repeat cancellation, original cancellation/update time
+  preservation, same missing/other-owner 404, JWT/method restrictions, changed/
+  deleted university membership, no past-session cutoff, inactive course and
+  revoked tutor approval, server-only fields, meeting-link removal, session
+  reappearance, rebooking with cancelled history retained, concurrent repeats,
+  and cancellation racing with a competing student's new booking.
+- Concurrent repeats returned 200 with identical cancellation data. The
+  cancellation/rebooking race retained the old cancelled record and exactly
+  one confirmed place after any needed post-cancellation retry.
+- Test/system checks found no issues (0 silenced). Migration drift check:
+  No changes detected. No models changed or migrations generated/applied to
+  development. git diff --check and documentation link/fence checks passed.
+
+MANUAL INSOMNIA STUDENT CANCELLATION: USER-CONFIRMED RESULTS.
+- The student cancelled their own booking.
+- The response showed status=cancelled, a cancelled_at timestamp, and no
+  meeting_url. The tutoring session remained scheduled.
+- The booking remained in the student's history without a meeting URL.
+- The session reappeared in the available sessions list.
+These results were reported by the user; no HTTP status is inferred.
+
+Remaining manual checks: repeat cancellation preserves the same ID/timestamps;
+the freed session can actually be booked again; other/missing IDs return 404;
+and university eligibility loss/past session time does not block an authenticated
+owner. These are pending expectations, not confirmed results. Earlier manual
+booking/session results are preserved.
+
+Tutor-side session cancellation remains a separate task. Notifications, groups,
+caps, automatic deletion, meeting APIs, and frontend changes remain pending.
+No dependencies installed, Docker commands run, Git staging, commits, or pushes
+performed. No credentials, actual tokens, personal email addresses, or private
+meeting URL values were included in reports.

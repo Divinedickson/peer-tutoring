@@ -39,3 +39,23 @@ def create_booking(student, session_id):
         except IntegrityError:
             raise ValidationError("The session is no longer available for booking.") from None
         return booking
+
+
+def cancel_booking(student, booking_id):
+    with transaction.atomic():
+        # Scope the initial lookup and the locked lookup to the authenticated
+        # owner. Missing and other students' IDs both raise DoesNotExist.
+        snapshot = Booking.objects.select_related("session").get(pk=booking_id, student=student)
+        course = Course.objects.select_for_update().get(pk=snapshot.session.course_id)
+        lock_users(student.pk, snapshot.session.tutor_id)
+        session = TutoringSession.objects.select_for_update().get(pk=snapshot.session_id)
+        if session.course_id != course.pk or session.tutor_id != snapshot.session.tutor_id:
+            raise ValidationError("The session changed. Please try again.")
+        booking = Booking.objects.select_for_update().get(pk=booking_id, student=student, session=session)
+        # No university eligibility, approval, or time-cutoff check: owners must
+        # still be able to release their place. Repeats perform no write at all.
+        if booking.status != Booking.Status.CANCELLED:
+            booking.status = Booking.Status.CANCELLED
+            booking.cancelled_at = timezone.now()
+            booking.save(update_fields=("status", "cancelled_at", "updated_at"))
+        return booking
