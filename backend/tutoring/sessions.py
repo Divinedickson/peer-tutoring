@@ -1,3 +1,6 @@
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Value
@@ -28,10 +31,28 @@ def create_tutoring_session(user, **data):
         session.full_clean()
         if session.start_at <= timezone.now():
             raise ValidationError("The session must start in the future.")
+        require_session_creation_capacity(tutor.pk, session.start_at)
         if has_commitment_conflict(tutor.pk, session.start_at, session.end_at):
             raise ValidationError("Scheduled tutoring and confirmed bookings must have at least 15 minutes between them.")
         session.save()
         return session
+
+
+def require_session_creation_capacity(tutor_id, start_at):
+    # Called inside creation's transaction AFTER locking the tutor row. Use
+    # local calendar boundaries (not 24/168 elapsed hours) across DST changes.
+    new_york = ZoneInfo("America/New_York")
+    day = start_at.astimezone(new_york).date()
+    monday = day - timedelta(days=day.weekday())
+
+    def midnight(date):
+        return datetime.combine(date, time.min, tzinfo=new_york)
+
+    scheduled = TutoringSession.objects.filter(tutor_id=tutor_id, status="scheduled")
+    if scheduled.filter(start_at__gte=midnight(day), start_at__lt=midnight(day + timedelta(days=1))).count() >= 2:
+        raise ValidationError("A tutor may schedule at most 2 sessions per calendar day in America/New_York.")
+    if scheduled.filter(start_at__gte=midnight(monday), start_at__lt=midnight(monday + timedelta(days=7))).count() >= 6:
+        raise ValidationError("A tutor may schedule at most 6 sessions per Monday-Sunday calendar week in America/New_York.")
 
 
 def valid_tutor_sessions():

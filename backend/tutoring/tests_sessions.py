@@ -170,10 +170,13 @@ class SessionTests(TutoringFixture):
         self.assertEqual(TutoringSession.objects.count(), 1)
 
     def test_exactly_15_minutes_gap_is_valid_before_and_after(self):
-        self.session()
+        original = self.session()
         for start_minutes, end_minutes in ((-45, -15), (75, 105)):
             self.assertEqual(self.submit(start_at=(self.start + timedelta(minutes=start_minutes)).isoformat(),
                 end_at=(self.start + timedelta(minutes=end_minutes)).isoformat()).status_code, 201)
+            # Check each boundary with one existing session, independently of
+            # the new two-per-day capacity rule.
+            TutoringSession.objects.exclude(pk=original.pk).delete()
 
     def test_one_second_short_of_gap_is_rejected(self):
         self.session()

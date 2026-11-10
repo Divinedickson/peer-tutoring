@@ -1729,3 +1729,66 @@ eligibility/approval. These remain expectations, not confirmed manual results.
 Notifications, groups, caps, cleanup, meeting APIs, and frontend remain pending.
 No dependencies installed, Docker commands run, Git staging, commits, or pushes
 performed. Existing unrelated work, including the root Pipfile, was preserved.
+
+34. TUTOR SESSION CREATION LIMITS - IMPLEMENTATION AND CHECKS
+
+This checkpoint supersedes earlier notes marking daily/weekly session caps as
+unimplemented. It changes tutor session creation only; existing booking and
+cancellation behavior and user-confirmed manual outcomes are preserved.
+
+Rules:
+- At most 2 scheduled tutor sessions per calendar day and 6 per calendar week,
+  across all courses. Only status=scheduled counts; cancelled sessions do not.
+- Convert the proposed start_at to America/New_York to select the calendar
+  day and Monday-Sunday week. Count by start time, even if end_at crosses the
+  day/week boundary. Request offsets and UTC dates do not override this policy.
+- Local-midnight boundaries use inclusive starts and exclusive ends. Construct
+  each boundary from its own local date, handling 23/25-hour DST days and
+  167/169-hour weeks rather than assuming fixed elapsed lengths.
+- Count all scheduled sessions in that tutor's bucket, including earlier starts
+  in the same day/week. Other tutors and student bookings do not consume slots.
+  Student bookings still participate in existing schedule conflict checks.
+- Counts run inside the existing creation transaction AFTER locking the tutor
+  user row. Keep course-before-user lock order; requests on different courses
+  for the same tutor serialize and recount after waiting. No new write path.
+- At capacity return a clear controlled 400 identifying the daily or weekly
+  limit in America/New_York. Daily check runs first if both limits are reached.
+- Keep future-start, 30-90 minute duration, and at-least-15-minute gap rules.
+  Tutor session cancellation frees a slot. Student booking cancellation alone
+  leaves the session scheduled, so it does not free a tutor-session slot.
+- Existing over-limit records are retained. No models/dependencies changed and
+  no migrations generated or applied to development.
+
+Commands actually run from backend/:
+pipenv run python manage.py test tutoring.tests_session_limits
+pipenv run python manage.py test
+pipenv run python manage.py check
+pipenv run python manage.py makemigrations --check --dry-run
+
+Check results:
+- All 12 new limit tests passed in 6.984 seconds, covering both caps, courses,
+  tutor isolation, day/week boundaries, start-time attribution, New York versus
+  UTC, spring/fall DST boundaries, cancellation freeing daily/weekly slots, and
+  independent-connection races for the last daily/weekly slot across courses.
+- System check: no issues (0 silenced). Migration drift: No changes detected.
+- The initial full-suite run found one existing gap test accumulating three
+  sessions on the same day. Adjusted it to test each 15-minute boundary with
+  one existing session, preserving its purpose under the new daily limit.
+- Final full-suite run: all 247 backend tests passed in 109.665 seconds (OK).
+  Django created/destroyed its separate PostgreSQL test database. No development
+  records were reset or populated. Existing negative naive-datetime validation
+  coverage emitted RuntimeWarnings; the suite completed successfully.
+- Concurrent last-slot tests each returned one 201 and one controlled 400,
+  leaving exactly 2 scheduled sessions for the daily case and 6 for the weekly
+  case. Neither test used conflicting times, isolating capacity enforcement.
+- git diff --check passed. The unrelated untracked root Pipfile was preserved.
+
+MANUAL INSOMNIA CREATION LIMIT CHECKS: PENDING.
+With an eligible approved tutor, create two nonconflicting sessions on one New
+York date and confirm a third is rejected with the daily-limit message. Spread
+six sessions across a Monday-Sunday week (no more than two per day) and confirm
+the next on another day is rejected with the weekly-limit message. Test New
+York midnight/Monday boundaries and equivalent timestamps with other offsets.
+Cancel a scheduled tutor session and confirm a replacement can use the slot.
+These are pending instructions, not user-confirmed results. Keep tokens and
+meeting URL values private. No staging, commits, or pushes were performed.
