@@ -1,0 +1,38 @@
+.school-selector { min-width: 0; }
+.school-selector-label { display: block; margin-bottom: 8px; color: var(--color-text); font-size: .875rem; font-weight: 600; }
+.school-selector-optional { display: inline-block; margin-left: 7px; color: var(--color-text-muted); font-size: .75rem; font-weight: 400; }
+.school-selector-control { display: flex; align-items: stretch; width: 100%; min-width: 0; border: 1px solid #cfd6e3; border-radius: var(--radius-control); background: #fff; }
+.school-selector-control:focus-within { border-color: var(--color-brand); box-shadow: 0 0 0 2px #514bcb14; }
+.school-selector-control > input { flex: 1; width: 100%; min-width: 0; min-height: 46px; padding: 11px 12px; border: 0; border-radius: var(--radius-control) 0 0 var(--radius-control); background: transparent; color: var(--color-text); font-size: 1rem; line-height: 1.5; text-overflow: ellipsis; }
+.school-selector-control > input::placeholder, .school-selector-custom > input::placeholder { color: #6b778b; }
+.school-selector-control > input:focus-visible { outline-offset: -3px; }
+.school-selector-control > button { display: grid; place-items: center; flex-shrink: 0; width: 38px; min-height: 44px; padding: 8px; border: 0; border-radius: 0 var(--radius-control) var(--radius-control) 0; background: transparent; color: var(--color-text-muted); cursor: pointer; }
+.school-selector-control svg { width: 18px; height: 18px; }
+.school-selector-hint { margin: 8px 0 0; color: var(--color-text-muted); font-size: .8125rem; line-height: 1.6; }
+.school-selector-results { margin-top: 10px; overflow: hidden; border: 1px solid #d9d5ee; border-radius: var(--radius-card); background: #fff; box-shadow: 0 4px 12px #29324d08; }
+.school-selector-results[hidden] { display: none; }
+.school-selector-count { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--color-border); color: var(--color-text-muted); background: #f8f8fd; font-size: .75rem; line-height: 1.5; }
+.school-selector-options { position: relative; max-height: min(18rem, 40vh); margin: 0; padding: 5px; overflow-y: auto; overscroll-behavior-y: contain; list-style: none; }
+.school-selector-options > li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 10px; border-radius: var(--radius-none); color: var(--color-text); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; cursor: pointer; }
+.school-selector-options > li:hover, .school-selector-options > li[data-active] { background: var(--color-brand-soft); color: #403b9c; }
+.school-selector-options > li[aria-selected='true'] { color: #403b9c; font-weight: 600; }
+.school-selector-option-label { display: grid; gap: 2px; min-width: 0; }
+.school-selector-option-label small { color: var(--color-text-muted); font-size: .75rem; font-weight: 400; }
+.school-selector-options > .school-selector-other { margin-top: 4px; border-top: 1px solid var(--color-border); border-radius: var(--radius-none); color: var(--color-brand); }
+.school-selector-check { flex-shrink: 0; }
+.school-selector-custom { display: grid; gap: 8px; margin-top: 16px; }
+.school-selector-custom > label { color: var(--color-text); font-size: .875rem; font-weight: 600; line-height: 1.5; }
+.school-selector-custom > input { width: 100%; min-width: 0; min-height: 46px; padding: 11px 12px; border: 1px solid #cfd6e3; border-radius: var(--radius-control); background: #fff; color: var(--color-text); font-size: 1rem; line-height: 1.5; }
+.school-selector-custom > input[aria-invalid='true'] { border-color: #b54653; }
+.school-selector-custom > .school-selector-hint { margin-top: 0; }
+.school-selector-error { margin: 0; color: #a92c3e; font-size: .8125rem; line-height: 1.6; }
+.school-selector-compact .school-selector-label, .school-selector-compact .school-selector-custom > label { font-size: .75rem; }
+.school-selector-compact .school-selector-control > input, .school-selector-compact .school-selector-custom > input { padding: 10px 9px; font-size: .8125rem; }
+.school-selector-compact .school-selector-control > button { width: 30px; padding-inline: 5px; }
+.school-selector-compact .school-selector-options > li { padding: 10px 8px; font-size: .8125rem; }
+.school-selector-compact .school-selector-hint, .school-selector-compact .school-selector-count, .school-selector-compact .school-selector-optional { font-size: .6875rem; }
+@media (max-width: 599px) {
+  .school-selector-compact .school-selector-control > input, .school-selector-compact .school-selector-custom > input { font-size: 1rem; }
+  .school-selector-compact .school-selector-label, .school-selector-compact .school-selector-custom > label { font-size: .8125rem; }
+  .school-selector-compact .school-selector-hint, .school-selector-compact .school-selector-count, .school-selector-compact .school-selector-optional { font-size: .75rem; }
+}

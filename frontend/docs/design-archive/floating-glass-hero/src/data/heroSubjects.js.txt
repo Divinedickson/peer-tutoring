@@ -1,0 +1,19 @@
+// Fifteen decorative tiles reuse the six local subject photographs. Their
+// independent starting positions and headings cover the whole hero.
+export const heroSubjects = [
+  { id: 'calculus', art: 0, x: .045, y: .17, scale: 1.04, opacity: .96, speed: 25, direction: 0, tilt: -8 },
+  { id: 'programming', art: 1, x: .25, y: .19, scale: .88, opacity: .8, speed: 19, direction: 90, tilt: 6 },
+  { id: 'chemistry', art: 2, x: .49, y: .16, scale: 1.1, opacity: 1, speed: 29, direction: 180, tilt: -5 },
+  { id: 'networking', art: 3, x: .73, y: .21, scale: .94, opacity: .9, speed: 22, direction: 270, tilt: 9 },
+  { id: 'databases', art: 4, x: .95, y: .17, scale: 1.04, opacity: .96, speed: 27, direction: 147, tilt: -7 },
+  { id: 'physics', art: 5, x: .1, y: .48, scale: .84, opacity: .77, speed: 18, direction: 326, tilt: 5 },
+  { id: 'biology', art: 2, x: .31, y: .51, scale: 1.12, opacity: 1, speed: 24, direction: 58, tilt: -9 },
+  { id: 'writing', art: 0, x: .51, y: .47, scale: .9, opacity: .84, speed: 21, direction: 207, tilt: 4 },
+  { id: 'data-analysis', art: 1, x: .7, y: .5, scale: 1.02, opacity: .95, speed: 28, direction: 118, tilt: -6 },
+  { id: 'engineering', art: 5, x: .91, y: .5, scale: .86, opacity: .8, speed: 20, direction: 302, tilt: 8 },
+  { id: 'automation', art: 3, x: .045, y: .84, scale: 1.08, opacity: .98, speed: 23, direction: 43, tilt: 7 },
+  { id: 'sql', art: 4, x: .26, y: .81, scale: .92, opacity: .86, speed: 26, direction: 193, tilt: -5 },
+  { id: 'statistics', art: 0, x: .5, y: .86, scale: 1.06, opacity: .97, speed: 30, direction: 258, tilt: 6 },
+  { id: 'lab-skills', art: 2, x: .74, y: .82, scale: .87, opacity: .8, speed: 19, direction: 164, tilt: -8 },
+  { id: 'web-development', art: 1, x: .95, y: .85, scale: 1, opacity: .94, speed: 24, direction: 18, tilt: 5 },
+]

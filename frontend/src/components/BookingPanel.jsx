@@ -6,15 +6,20 @@ import { findActiveRequest, formatSessionDetails, getSessionRequestIssue } from 
 import { TutorApproval, TutorRating } from './TutorTrust.jsx'
 import { hasSubjectApproval } from '../utils/tutorTrust.js'
 import SessionDetails from './SessionDetails.jsx'
+import AppLink from './AppLink.jsx'
+import BookingTopicSelector from './BookingTopicSelector.jsx'
+import BookingLearningFocus from './BookingLearningFocus.jsx'
+import { getTopicSelectionIssue, normalizeTopicSelection } from '../utils/bookingTopics.js'
 import { loadBookingDraft, saveBookingDraft } from '../utils/bookingDraft.js'
 import './Booking.css'
 
-export default function BookingPanel({ tutor, course, initialSection, matchingSessionIds, timeZone, timeZoneLabel, now, requests, onCreateRequest, onClose, onViewMySessions, onBrowseCourses, draftKey, initialScroll = 0, onPanelScroll, onSectionChange, profileUrl }) {
+export default function BookingPanel({ tutor, course, initialSection, matchingSessionIds, timeZone, timeZoneLabel, now, requests, onCreateRequest, onClose, onViewMySessions, onBrowseCourses, draftKey, initialScroll = 0, onPanelScroll, onSectionChange, profileUrl, signInHref, onSignIn, signedIn }) {
   const [draft] = useState(() => loadBookingDraft(draftKey, tutor, initialSection, requests))
   const [section, setSection] = useState(draft.section)
   const [selectedSessionId, setSelectedSessionId] = useState(draft.selectedSessionId)
   const [showAllTimes, setShowAllTimes] = useState(draft.showAllTimes)
   const [note, setNote] = useState(draft.note)
+  const [topicSelection, setTopicSelection] = useState(draft.topicSelection)
   const [error, setError] = useState(draft.error)
   const [errorCode, setErrorCode] = useState(draft.error ? 'unavailable' : '')
   const [sentRequestId, setSentRequestId] = useState(draft.sentRequestId)
@@ -28,6 +33,7 @@ export default function BookingPanel({ tutor, course, initialSection, matchingSe
   const previousSectionRef = useRef(section)
   const initialScrollRef = useRef(initialScroll)
   const errorRef = useRef(null)
+  const topicFieldsRef = useRef(null)
   const dialogRef = useRef(null)
   const titleRef = useRef(null)
   const bodyRef = useRef(null)
@@ -38,6 +44,7 @@ export default function BookingPanel({ tutor, course, initialSection, matchingSe
   const previewId = useId()
   const approvalNoticeId = useId()
   const canRequest = hasSubjectApproval(tutor, course.id)
+  const sentRequest = requests.find((request) => request.id === sentRequestId)
   const isBrowsing = section === 'profile' || section === 'sessions'
   const selectedSession = tutor.sessions.find((session) => session.id === selectedSessionId)
   const availableSessions = canRequest ? tutor.sessions.filter((session) => !unavailableTimes.includes(session.startsAt) && sessionMatchesFilters(session, defaultTutorFilters, { timeZone, now })) : []
@@ -78,8 +85,8 @@ export default function BookingPanel({ tutor, course, initialSection, matchingSe
   }, [section])
 
   useLayoutEffect(() => {
-    saveBookingDraft(draftKey, { tutorId: tutor.id, section, selectedSessionId, selectedStartsAt: selectedSession?.startsAt || '', note, showAllTimes, sentRequestId })
-  }, [draftKey, tutor.id, section, selectedSessionId, selectedSession?.startsAt, note, showAllTimes, sentRequestId])
+    saveBookingDraft(draftKey, { tutorId: tutor.id, section, selectedSessionId, selectedStartsAt: selectedSession?.startsAt || '', note, topicSelection, showAllTimes, sentRequestId })
+  }, [draftKey, tutor.id, section, selectedSessionId, selectedSession?.startsAt, note, topicSelection, showAllTimes, sentRequestId])
 
   useEffect(() => () => abortRef.current?.abort('unmount'), [])
 
@@ -133,11 +140,25 @@ export default function BookingPanel({ tutor, course, initialSection, matchingSe
     else changeSection('review')
   }
 
+  function updateTopicSelection(nextSelection) {
+    if (submittingRef.current) return
+    setTopicSelection(normalizeTopicSelection(course.id, nextSelection))
+    if (errorCode === 'topics-required') { setError(''); setErrorCode('') }
+  }
+
+  function focusTopicChoices() {
+    const field = topicFieldsRef.current
+    const target = field?.querySelector('input[aria-invalid="true"]') || field?.querySelector('input[type="checkbox"]')
+    target?.focus()
+  }
+
   async function submitRequest(event) {
     event.preventDefault()
     if (submittingRef.current) return
     const issue = getSessionRequestIssue(tutor, selectedSession, requests, new Date())
     if (issue) { setError(issue.message); setErrorCode(issue.code); return }
+    const topicIssue = getTopicSelectionIssue(course.id, topicSelection)
+    if (topicIssue) { setError(topicIssue); setErrorCode('topics-required'); return }
     submittingRef.current = true
     setIsSubmitting(true)
     setError('')
@@ -149,7 +170,7 @@ export default function BookingPanel({ tutor, course, initialSection, matchingSe
       const deadline = new Promise((_, reject) => {
         timeout = window.setTimeout(() => { controller.abort('timeout'); reject(new Error('timeout')) }, 20000)
       })
-      const result = await Promise.race([onCreateRequest(tutor, selectedSession, note, { signal: controller.signal }), deadline])
+      const result = await Promise.race([onCreateRequest(tutor, selectedSession, note, { signal: controller.signal, learningFocus: topicSelection }), deadline])
       if (controller.signal.aborted || result?.aborted) return
       if (result?.error) {
         setError(result.error)
@@ -183,6 +204,7 @@ export default function BookingPanel({ tutor, course, initialSection, matchingSe
     <div className="booking-error" role="alert" ref={errorRef} tabIndex={-1}>
       <p>{error}</p>
       {errorCode === 'unavailable' && <button className="booking-text-button" type="button" onClick={chooseAnotherTime}>Choose another time</button>}
+      {errorCode === 'topics-required' && <button className="booking-text-button" type="button" onClick={focusTopicChoices}>Review topic choices</button>}
       {errorCode === 'duplicate' && <button className="booking-text-button" type="button" onClick={goToMySessions}>View My sessions</button>}
     </div>
   )
@@ -205,7 +227,7 @@ export default function BookingPanel({ tutor, course, initialSection, matchingSe
       </header>
 
       <div className="booking-panel-body" ref={bodyRef} onScroll={(event) => onPanelScroll?.(event.currentTarget.scrollTop)}>
-        <p className="booking-preview-notice" id={previewId}><strong>Booking preview.</strong> No requests are sent to tutors. Sign-in will be required for real bookings.</p>
+        <p className="booking-preview-notice" id={previewId}><strong>Booking preview.</strong> No requests are sent to tutors. {!signedIn && onSignIn && <><AppLink className="booking-sign-in-link" href={signInHref} onNavigate={() => { restoreFocusRef.current = false; onSignIn() }}>Sign in to your account</AppLink> without losing this draft.</>}</p>
         <p className={showCopyLink ? 'booking-hint' : 'visually-hidden'} role="status">{copyStatus}</p>
         {showCopyLink && <input className="booking-share-link" aria-label="Profile link" readOnly value={profileUrl} onFocus={(event) => event.currentTarget.select()} />}
         {isBrowsing ? (
@@ -280,12 +302,13 @@ export default function BookingPanel({ tutor, course, initialSection, matchingSe
         {section === 'sessions' && !canRequest && <p className="booking-hint">Choose Browse courses to explore other subjects and tutors.</p>}
 
         {section === 'review' && canRequest && selectedSession && (
-          <form id="session-request-form" className="booking-review" aria-busy={isSubmitting} onSubmit={submitRequest}>
+          <form id="session-request-form" className="booking-review" noValidate aria-busy={isSubmitting} onSubmit={submitRequest}>
             <div className="booking-review-tutor"><span className="booking-avatar" aria-hidden="true">{tutor.initials}</span><div><h3>{course.name}</h3><p>With {tutor.name}</p></div></div>
             <SessionDetails session={selectedSession} timeZone={timeZone} timeZoneLabel={timeZoneLabel} />
+            <BookingTopicSelector tutor={tutor} course={course} value={topicSelection} onChange={updateTopicSelection} disabled={isSubmitting} error={errorCode === 'topics-required' ? error : ''} controlsRef={topicFieldsRef} />
             <div className="booking-note-field">
-              <label htmlFor={noteId}>What would you like help with? <span>(optional)</span></label>
-              <textarea disabled={isSubmitting} id={noteId} value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} rows={4} aria-describedby={noteHintId} placeholder="A topic, a practice problem, or a concept you’d like to work through…" />
+              <label htmlFor={noteId}>Anything else you’d like your tutor to know? <span>(optional)</span></label>
+              <textarea disabled={isSubmitting} id={noteId} value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} rows={4} aria-describedby={noteHintId} placeholder="Where are you stuck, and what would you like to understand by the end?" />
               <p className="booking-hint" id={noteHintId}>A little context helps your tutor prepare. <span>{note.length}/500</span></p>
             </div>
             <div className="booking-acceptance-note"><strong>Your tutor needs to accept.</strong><p>This request will appear as pending in My sessions. If it isn’t accepted before the session starts, it expires. A pending request does not guarantee a place.</p></div>
@@ -302,6 +325,7 @@ export default function BookingPanel({ tutor, course, initialSection, matchingSe
             <h3>Waiting for tutor acceptance</h3>
             <p>Your demo request with {tutor.name} is saved in My sessions. No tutor has been contacted.</p>
             <div className="booking-success-summary"><strong>{course.name}</strong><SessionDetails session={selectedSession} timeZone={timeZone} timeZoneLabel={timeZoneLabel} /></div>
+            <BookingLearningFocus learningFocus={sentRequest?.learningFocus} note={sentRequest?.note} />
             <p className="booking-hint">You can withdraw your request at any time while it is pending.</p>
           </section>
         )}

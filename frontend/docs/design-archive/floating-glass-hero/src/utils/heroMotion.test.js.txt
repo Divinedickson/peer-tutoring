@@ -1,0 +1,61 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { floatingBodyBounds, reflectAxis, rotatedHalfExtents, stepFloatingBody } from './heroMotion.js'
+
+const close = (actual, expected) => assert(Math.abs(actual - expected) < 1e-8, `${actual} should equal ${expected}`)
+
+test('a wall bounce reflects the remaining distance rather than sticking to the edge', () => {
+  assert.deepEqual(reflectAxis(80, 50, 1, 0, 100), { position: 70, velocity: -50 })
+  assert.deepEqual(reflectAxis(20, -30, 1, 0, 100), { position: 10, velocity: 30 })
+})
+
+test('a long step may cross several walls and still finish inside with the correct direction', () => {
+  assert.deepEqual(reflectAxis(20, 100, 5.5, 0, 100), { position: 30, velocity: -100 })
+  assert.deepEqual(reflectAxis(20, -100, 5.5, 0, 100), { position: 70, velocity: -100 })
+})
+
+test('exact contact with either wall points inward and a corner reflects both axes', () => {
+  assert.deepEqual(reflectAxis(80, 20, 1, 0, 100), { position: 100, velocity: -20 })
+  assert.deepEqual(reflectAxis(20, -20, 1, 0, 100), { position: 0, velocity: 20 })
+  const x = reflectAxis(80, 20, 1, 0, 100)
+  const y = reflectAxis(10, -10, 1, 0, 50)
+  assert(x.velocity < 0 && y.velocity > 0)
+})
+
+test('reflection preserves distance across different frame rates and nonzero minimum bounds', () => {
+  for (const frames of [30, 60, 144]) {
+    let axis = { position: 17, velocity: -71 }
+    for (let index = 0; index < frames * 12; index++) axis = reflectAxis(axis.position, axis.velocity, 1 / frames, 11, 153)
+    const once = reflectAxis(17, -71, 12, 11, 153)
+    close(axis.position, once.position)
+    close(axis.velocity, once.velocity)
+  }
+})
+
+test('an axis with no room stays centered and retains velocity for a later resize', () => {
+  assert.deepEqual(reflectAxis(50, -20, 1, 30, 30), { position: 30, velocity: -20 })
+})
+
+test('rotated bounds include the full image corners, not just its unrotated width', () => {
+  const half = rotatedHalfExtents(60, 40, 45)
+  close(half.x, 50 / Math.sqrt(2))
+  close(half.y, 50 / Math.sqrt(2))
+  const upright = rotatedHalfExtents(60, 40, 90)
+  close(upright.x, 20)
+  close(upright.y, 30)
+})
+
+test('curving and tilting images stay inside the hero through repeated collisions and resizing', () => {
+  for (const direction of [0, 45, 90, 147, 180, 225, 270, 326]) {
+    const radians = direction * Math.PI / 180
+    const body = { x: 250, y: 90, width: 72, height: 72, vx: Math.cos(radians) * 30, vy: Math.sin(radians) * 30, tilt: -8, angle: -8, phase: direction / 10, age: 0 }
+    for (let step = 0; step < 3600; step++) {
+      const width = step < 1800 ? 1384 : 288
+      stepFloatingBody(body, width, 190, 1 / 60)
+      const bounds = floatingBodyBounds(body, width, 190)
+      assert(body.x >= bounds.minX - 1e-8 && body.x <= bounds.maxX + 1e-8)
+      assert(body.y >= bounds.minY - 1e-8 && body.y <= bounds.maxY + 1e-8)
+      close(Math.hypot(body.vx, body.vy), 30)
+    }
+  }
+})

@@ -8,7 +8,7 @@
   gap: 12px;
   padding: 8px 9px 8px 16px;
   border: 1px solid var(--color-border);
-  border-radius: 13px;
+  border-radius: var(--radius-overlay);
   background: var(--color-surface);
   box-shadow: 0 4px 16px #29324d09;
 }
@@ -27,6 +27,7 @@
 
 .tutor-search input {
   min-width: 0;
+  min-height: 44px;
   flex: 1;
   padding: 10px 0;
   border: 0;
@@ -47,21 +48,7 @@
   -webkit-appearance: none;
 }
 
-.search-submit {
-  min-height: 44px;
-  padding: 11px 19px;
-  border: 1px solid var(--color-brand);
-  border-radius: 10px;
-  background: var(--color-brand);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
 
-.search-submit:hover {
-  background: #4540b5;
-}
 
 .search-clear {
   display: grid;
@@ -70,7 +57,7 @@
   min-height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font-size: 24px;
@@ -89,7 +76,7 @@
   inset-inline: 0;
   overflow: hidden;
   border: 1px solid var(--color-border);
-  border-radius: 14px;
+  border-radius: var(--radius-overlay);
   background: var(--color-surface);
   box-shadow: 0 12px 32px #29324d1c;
 }
@@ -144,7 +131,7 @@
   min-height: 66px;
   padding: 10px 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text);
   text-align: left;
@@ -164,7 +151,7 @@
   flex-shrink: 0;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background-color: var(--color-brand-soft);
   color: var(--color-brand);
   font-size: 14px;
@@ -172,7 +159,7 @@
 }
 
 .search-suggestion-avatar {
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: #e4edff;
   color: #32548a;
 }
@@ -270,7 +257,7 @@
 .search-summary button {
   padding: 7px 10px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--color-brand);
   background: var(--color-surface);
   cursor: pointer;
@@ -286,9 +273,6 @@
     font-size: 16px;
   }
 
-  .search-submit {
-    padding-inline: 13px;
-  }
 
   .search-clear {
     min-width: 28px;

@@ -55,7 +55,7 @@ const recoveryLabels = {
 }
 
 export function getTutorRecoveryOptions(tutors, filters, { context, coursesById, criteria, universities }) {
-  const chips = getFilterChips(filters, { universities, learnerSchoolId: context.learnerSchoolId })
+  const chips = getFilterChips(filters, { universities, learnerSchoolId: context.learnerSchoolId, learnerSchoolName: context.learnerSchoolName })
   return recoveryOrder.flatMap((key) => {
     if (!filters[key]) return []
     const nextFilters = { ...filters, [key]: '', ...(key === 'availability' ? { date: '' } : {}) }

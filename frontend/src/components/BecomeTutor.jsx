@@ -3,18 +3,18 @@ import { courses } from '../data/courses.js'
 import { filterOptions, languages, universities } from '../data/filterOptions.js'
 import subjectArtwork from '../assets/subjects.webp'
 import AppLink from './AppLink.jsx'
+import SchoolSelector from './SchoolSelector.jsx'
+import { getSchoolName, restoreApplicationSchool, unlistedSchoolId } from '../utils/schoolSelection.js'
 import './BecomeTutor.css'
+import './StudentAccount.css'
+import { studentYears } from '../utils/studentAccount.js'
+import { accountName } from '../services/authClient.js'
 
 const draftKey = 'studycircle.tutor-application-preview.v1'
 const stages = ['Your subject', 'Your profile', 'Review']
-const emptyValues = { courseId: '', customSubject: '', topics: '', levels: [], languages: [], name: '', school: '', year: '', bio: '', experience: '' }
-const years = [
-  { value: 'first-year', label: 'First year' },
-  ...filterOptions.year.filter((option) => option.value),
-  { value: 'graduate', label: 'Graduate student' },
-  { value: 'alumni', label: 'Alumni' },
-  { value: 'not-enrolled', label: 'Not currently a student' },
-]
+const emptyValues = { courseId: '', customSubject: '', topics: '', levels: [], languages: [], name: '', school: '', schoolId: '', year: '', bio: '', experience: '' }
+const years = studentYears
+
 const limits = { customSubject: 80, topics: 180, name: 80, school: 100, bio: 600, experience: 800 }
 
 function validate(values, stage) {
@@ -26,6 +26,7 @@ function validate(values, stage) {
     if (!values.levels.length) errors.levels = 'Choose at least one learning level.'
     if (!values.languages.length) errors.languages = 'Choose at least one teaching language.'
   } else {
+    if (values.schoolId === unlistedSchoolId && values.school.trim().length < 2) errors.school = 'Enter your school name, or choose No school selected.'
     if (values.name.trim().length < 2) errors.name = 'Enter the name you want students to see (at least 2 characters).'
     if (values.bio.trim().length < 40) errors.bio = 'Tell students about your teaching style in at least 40 characters.'
     if (values.experience.trim().length < 40) errors.experience = 'Describe your subject experience in at least 40 characters.'
@@ -33,20 +34,21 @@ function validate(values, stage) {
   return errors
 }
 
-function readDraft() {
+function readDraft(storageKey = draftKey, identity = {}) {
   try {
-    const stored = JSON.parse(window.sessionStorage.getItem(draftKey) || 'null')
+    const stored = JSON.parse(window.sessionStorage.getItem(storageKey) || 'null')
     if (!stored || stored.version !== 1 || !stored.values || typeof stored.values !== 'object') return { values: emptyValues, stage: 0, storageAvailable: true }
     const values = { ...emptyValues }
     for (const [key, limit] of Object.entries(limits)) values[key] = typeof stored.values[key] === 'string' ? stored.values[key].slice(0, limit) : ''
     values.courseId = [...courses.map((course) => course.id), 'other'].includes(stored.values.courseId) ? stored.values.courseId : ''
+    Object.assign(values, restoreApplicationSchool(stored.values.schoolId, values.school, universities))
     values.year = years.some((year) => year.value === stored.values.year) ? stored.values.year : ''
     for (const [key, options] of [['levels', filterOptions.level], ['languages', languages]]) {
       values[key] = Array.isArray(stored.values[key]) ? [...new Set(stored.values[key].filter((value) => value && options.some((option) => option.value === value)))] : []
     }
     let stage = Number.isInteger(stored.stage) ? Math.max(0, Math.min(3, stored.stage)) : 0
     if (stage > 0 && Object.keys(validate(values, 0)).length) stage = 0
-    else if (stage > 1 && Object.keys(validate(values, 1)).length) stage = 1
+    else if (stage > 1 && Object.keys(validate({ ...values, ...identity }, 1)).length) stage = 1
     return { values, stage, storageAvailable: true }
   } catch {
     return { values: emptyValues, stage: 0, storageAvailable: false }
@@ -57,9 +59,11 @@ function Arrow({ back = false }) {
   return <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={back ? 'M16 10H4m5-5-5 5 5 5' : 'M4 10h12m-5-5 5 5-5 5'} /></svg>
 }
 
-function BecomeTutor({ tutorHref, onFindTutor }) {
-  const [draft] = useState(readDraft)
-  const [values, setValues] = useState(draft.values)
+function BecomeTutor({ tutorHref, onFindTutor, user, studentProfile, schoolStatusHref, onSchoolStatus }) {
+  const storageKey = user ? `${draftKey}.student-${user.id}` : draftKey
+  const [draft] = useState(() => readDraft(storageKey, user ? { name: accountName(user) } : {}))
+  const [draftValues, setValues] = useState(draft.values)
+  const values = user ? { ...draftValues, name: accountName(user), school: studentProfile.schoolName || '', schoolId: '', year: studentProfile.year || draftValues.year } : draftValues
   const [stage, setStage] = useState(draft.stage)
   const [storageAvailable, setStorageAvailable] = useState(draft.storageAvailable)
   const [errors, setErrors] = useState({})
@@ -77,14 +81,19 @@ function BecomeTutor({ tutorHref, onFindTutor }) {
 
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(draftKey, JSON.stringify({ version: 1, values, stage }))
+      window.sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, values: user ? { ...draftValues, name: '', school: '', schoolId: '' } : draftValues, stage }))
       setStorageAvailable(true)
     } catch { setStorageAvailable(false) }
-  }, [values, stage])
+  }, [draftValues, stage, storageKey])
 
   function change(key, value) {
     setValues((current) => ({ ...current, [key]: value }))
     setErrors((current) => { const next = { ...current }; delete next[key]; return next })
+  }
+
+  function changeSchool(schoolId) {
+    setValues((current) => ({ ...current, schoolId, school: schoolId === unlistedSchoolId ? current.schoolId === unlistedSchoolId ? current.school : '' : getSchoolName(schoolId, '', universities) }))
+    setErrors((current) => { const next = { ...current }; delete next.school; return next })
   }
 
   function toggle(key, value) {
@@ -103,6 +112,7 @@ function BecomeTutor({ tutorHref, onFindTutor }) {
 
   function continueApplication(event) {
     event.preventDefault()
+    if (stage === 2 && user && !studentProfile.verified) { setErrors({ school: 'Confirm your school email before finishing your student tutor preview.' }); return }
     const nextErrors = stage < 2 ? validate(values, stage) : { ...validate(values, 0), ...validate(values, 1) }
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors)
@@ -113,7 +123,7 @@ function BecomeTutor({ tutorHref, onFindTutor }) {
   }
 
   function focusField(key) {
-    const target = document.getElementById(`${id}-${key}`)
+    const target = key === 'school' ? document.getElementById(`${id}-school-custom`) || document.getElementById(`${id}-school`) : document.getElementById(`${id}-${key}`)
     const focusTarget = target?.querySelector('input') || target
     focusTarget?.focus()
   }
@@ -206,11 +216,28 @@ function BecomeTutor({ tutorHref, onFindTutor }) {
                 </>
               ) : stage === 1 ? (
                 <>
+                  {user ? <>
+                    <div className="student-saved-identity"><strong>From your student account</strong><p>{values.name}</p><p>{studentProfile.schoolName || 'School details not available'}</p><p>{studentProfile.verified ? 'School email verified. Your school cannot be changed here.' : 'School email verification is required before completing this student tutor preview.'}</p><AppLink href={schoolStatusHref} onNavigate={onSchoolStatus}>View student school details</AppLink></div>
+                    {studentProfile.year ? <p className="application-hint">Year of study: {yearLabel}. Saved on your student account.</p> : <div className="application-field"><label htmlFor={`${id}-year`}>Year of study (optional)</label><select id={`${id}-year`} value={values.year} onChange={(event) => change('year', event.target.value)}><option value="">Choose your year</option>{years.map((year) => <option key={year.value} value={year.value}>{year.label}</option>)}</select></div>}
+                  </> : <>
                   <div className="application-field"><label htmlFor={`${id}-name`}>Display name <span aria-hidden="true">*</span></label><input {...fieldProps('name')} value={values.name} onChange={(event) => change('name', event.target.value)} maxLength={limits.name} autoComplete="name" required placeholder="Your name" /><p className="application-hint" id={`${id}-name-hint`}>This is the name students would see on your profile.</p>{fieldError('name')}</div>
                   <div className="application-field-pair">
-                    <div className="application-field"><label htmlFor={`${id}-school`}>School or university <span className="application-optional">Optional</span></label><input {...fieldProps('school')} value={values.school} onChange={(event) => change('school', event.target.value)} list={`${id}-schools`} maxLength={limits.school} autoComplete="organization" placeholder="Search or enter a school" /><datalist id={`${id}-schools`}>{universities.map((school) => <option key={school.id} value={school.name} />)}</datalist><p className="application-hint" id={`${id}-school-hint`}>Leave blank if you aren't affiliated with a school.</p></div>
+                    <div className="application-field">
+                      <SchoolSelector
+                        id={`${id}-school`}
+                        schools={universities}
+                        value={values.schoolId}
+                        customName={values.schoolId === unlistedSchoolId ? values.school : ''}
+                        onChange={changeSchool}
+                        onCustomChange={(name) => change('school', name)}
+                        requireCustom
+                        error={errors.school}
+                        hint="Choose a sample school, or enter yours with the unlisted option. Leave unselected if this doesn't apply."
+                      />
+                    </div>
                     <div className="application-field"><label htmlFor={`${id}-year`}>Student year <span className="application-optional">Optional</span></label><select id={`${id}-year`} value={values.year} onChange={(event) => change('year', event.target.value)}><option value="">Choose if applicable</option>{years.map((year) => <option key={year.value} value={year.value}>{year.label}</option>)}</select></div>
                   </div>
+                  </>}
                   <div className="application-field"><label htmlFor={`${id}-bio`}>Your teaching style <span aria-hidden="true">*</span></label><textarea {...fieldProps('bio')} value={values.bio} onChange={(event) => change('bio', event.target.value)} minLength={40} maxLength={limits.bio} rows={4} required placeholder="How would you help someone who feels stuck?" /><div className="application-field-caption"><p className="application-hint" id={`${id}-bio-hint`}>At least 40 characters. This would appear on your public profile.</p><span>{values.bio.length}/{limits.bio}</span></div>{fieldError('bio')}</div>
                   <div className="application-field"><label htmlFor={`${id}-experience`}>Your experience with this subject <span aria-hidden="true">*</span></label><textarea {...fieldProps('experience')} value={values.experience} onChange={(event) => change('experience', event.target.value)} minLength={40} maxLength={limits.experience} rows={4} required placeholder="Tell us what you've studied, practiced, or helped others understand." /><div className="application-field-caption"><p className="application-hint" id={`${id}-experience-hint`}>At least 40 characters. For application review, separate from your public bio. Don't include private records or student information.</p><span>{values.experience.length}/{limits.experience}</span></div>{fieldError('experience')}</div>
                 </>

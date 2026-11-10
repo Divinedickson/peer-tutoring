@@ -1,0 +1,45 @@
+import { useRef } from 'react'
+import subjectArtwork from '../assets/subjects.webp'
+import { heroSubjects } from '../data/heroSubjects.js'
+import useFloatingSubjects from '../hooks/useFloatingSubjects.js'
+import './SubjectHero.css'
+
+function SubjectHero({ reducedMotion = false }) {
+  const fieldRef = useRef(null)
+  useFloatingSubjects(fieldRef, heroSubjects, reducedMotion)
+
+  return (
+    <section
+      className="subject-hero"
+      aria-labelledby="page-title"
+      style={{ '--subject-art': `url("${subjectArtwork}")` }}
+    >
+      <div className="subject-picture-field" ref={fieldRef} aria-hidden="true">
+        {heroSubjects.map((subject) => (
+          <div
+            key={subject.id}
+            className="subject-picture"
+            style={{
+              '--x': `${(subject.art % 3) * 50}%`,
+              '--y': `${subject.art < 3 ? 0 : 100}%`,
+              '--picture-scale': subject.scale,
+              '--picture-opacity': subject.opacity,
+              '--initial-x': `${subject.x * 100}%`,
+              '--initial-y': `${subject.y * 100}%`,
+              '--initial-tilt': `${subject.tilt}deg`,
+            }}
+          />
+        ))}
+      </div>
+      <div className="subject-hero-glass" aria-hidden="true" />
+
+      <div className="subject-hero-copy">
+        <div className="hero-eyebrow">Peer tutoring</div>
+        <h1 id="page-title">Make it make sense.<br /><em>Learn with a peer.</em></h1>
+        <p>College lessons. Practical questions.<br />A little guidance goes a long way.</p>
+      </div>
+    </section>
+  )
+}
+
+export default SubjectHero

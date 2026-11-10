@@ -5,7 +5,7 @@
 .tutor-filter-panel {
   padding: 18px;
   border: 1px solid var(--color-border);
-  border-radius: 16px;
+  border-radius: var(--radius-overlay);
   background: var(--color-surface);
 }
 
@@ -28,7 +28,7 @@
 .active-filters-clear {
   padding: 4px 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-detail);
   background: transparent;
   color: var(--color-brand);
   font-size: 12px;
@@ -69,7 +69,7 @@
   min-height: 42px;
   padding: 10px 9px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: #fff;
   color: var(--color-text);
   font-size: 13px;
@@ -123,6 +123,7 @@
 
 .filter-school-name {
   margin-top: 8px;
+  overflow-wrap: anywhere;
 }
 
 .filter-school-link {
@@ -133,7 +134,7 @@
 .school-picker {
   margin-top: 10px;
   padding: 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-none);
   background: #f5f5ff;
 }
 
@@ -156,7 +157,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   color: var(--color-text);
   font-size: 13px;
   font-weight: 600;
@@ -194,7 +195,7 @@
   min-height: 20px;
   margin-left: 8px;
   padding: 1px 5px;
-  border-radius: 6px;
+  border-radius: var(--radius-detail);
   background: var(--color-brand-soft);
   color: var(--color-brand);
   font-size: 11px;
@@ -218,7 +219,7 @@
   max-width: 100%;
   padding: 7px 10px;
   border: 1px solid #dcdaf5;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--color-brand-soft);
   color: #403b9c;
   font-size: 12px;
@@ -256,7 +257,7 @@
     min-height: 46px;
     padding: 10px 14px;
     border: 1px solid var(--color-border);
-    border-radius: 11px;
+    border-radius: var(--radius-overlay);
     background: var(--color-surface);
     color: var(--color-text);
     text-align: left;
@@ -297,7 +298,7 @@
     overflow: hidden;
     border: 1px solid var(--color-border);
     border-bottom: 0;
-    border-radius: 22px 22px 0 0;
+    border-radius: var(--radius-overlay) var(--radius-overlay) 0 0;
     background: var(--color-surface);
     color: var(--color-text);
     box-shadow: 0 -8px 32px #16213924;
@@ -335,7 +336,7 @@
     height: 44px;
     padding: 12px;
     border: 0;
-    border-radius: 9px;
+    border-radius: var(--radius-control);
     background: #f1f3f8;
     color: var(--color-text);
     cursor: pointer;
@@ -380,7 +381,7 @@
     min-height: 48px;
     padding: 12px 15px;
     border: 1px solid var(--color-brand);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     background: var(--color-brand);
     color: #fff;
     font-size: 13px;
