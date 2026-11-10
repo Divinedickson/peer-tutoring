@@ -1792,3 +1792,115 @@ York midnight/Monday boundaries and equivalent timestamps with other offsets.
 Cancel a scheduled tutor session and confirm a replacement can use the slot.
 These are pending instructions, not user-confirmed results. Keep tokens and
 meeting URL values private. No staging, commits, or pushes were performed.
+
+35. GROUP TUTORING SESSIONS - BACKEND CHECKS COMPLETED
+
+This checkpoint supersedes earlier notes marking groups as unimplemented and
+bookings as one-place-only. Earlier commands and user-confirmed manual results
+are preserved. Confirmed group Insomnia outcomes are recorded below separately
+from the automated test results.
+
+Implemented behavior:
+- TutoringSession.session_type accepts one_on_one (default) or group. A database
+  check rejects other values. Existing sessions receive one_on_one in migration.
+- Read-only capacity is derived from type: 1 student seat for one_on_one and 4
+  student seats for group, in addition to the tutor. No separate capacity column
+  or client-supplied seat count; POST rejects capacity and unknown fields.
+- POST /api/tutoring/sessions/ accepts optional session_type. Session browse,
+  owner, and booking-history responses include session_type and total capacity,
+  not a free-seat count. No participant list is exposed.
+- Existing JWT/current eligibility, exact-course approval, cross-university
+  student access, future start, duration, 15-minute gap, and New York 2/day and
+  6/week limits remain. A group counts as one scheduled tutor session regardless
+  of seat count. Confirmed bookings still block a student's conflicting time.
+- Booking transaction retains course -> sorted student/tutor user rows -> session
+  lock order. Under the session lock, count confirmed bookings and reject when
+  capacity is reached; waiting last-seat requests recount after the first commit.
+  Cancelled bookings do not occupy seats. Duplicate student bookings are rejected
+  and the conditional student/session unique constraint remains a DB safeguard.
+- Remove the old session-only confirmed-booking uniqueness constraint, which
+  prevented a second group student. Capacity now relies on the locked service
+  for both types; raw ORM writes bypassing it do not have a total-capacity DB
+  guarantee. Booking/admin writes remain restricted to provided API services.
+- Browse uses a filtered SQL booking Count compared to capacity by session type.
+  Groups remain visible with zero through three confirmed bookings; one-on-one
+  hides at one and groups at four. Eligibility/time/course filters still apply.
+  No meeting URLs or email fields are included in browse responses.
+- Student cancellation releases exactly one seat, retains history without a
+  meeting link, and leaves other students' confirmed records/access intact.
+  A full eligible upcoming group reappears with space for one replacement.
+- Existing tutor cancellation locks all confirmed students in sorted user ID
+  order and cancels every confirmed booking in the same session transaction.
+  All receive the session's server cancellation time. Earlier cancelled records
+  and timestamps remain untouched. Repeats preserve the saved result.
+- Meeting-link access remains owner/confirmed-booking only with current
+  eligibility/approval and a scheduled session. Student histories remain scoped
+  to request.user; cancelled histories omit meeting_url. No frontend changes.
+- Session admin includes type/capacity inspection; creation/edit/deletion remain
+  disabled. No editing/session-type changes, notifications, or meeting APIs added.
+
+Commands actually run from backend/:
+pipenv run python manage.py makemigrations tutoring
+pipenv run python manage.py test tutoring.tests_groups
+pipenv run python manage.py test
+pipenv run python manage.py check
+pipenv run python manage.py makemigrations --check --dry-run
+pipenv run python manage.py migrate --plan
+pipenv run python manage.py sqlmigrate tutoring 0005
+
+Previously reported automated results:
+- All 17 new group tests passed in 15.236 seconds.
+- All 264 backend tests passed in 120.573 seconds (OK). Includes existing
+  one-on-one/eligibility/privacy/scheduling-limit coverage plus groups, four-seat
+  capacity, reopening/rebooking, duplicate prevention, all-booking cancellation,
+  transaction rollback, current eligibility, and legacy migration preservation.
+- Last group seat: two independent PostgreSQL connections raced with three
+  confirmed bookings; exactly one returned 201 and one controlled 400, leaving
+  four confirmed bookings. Concurrent group booking/tutor cancellation left no
+  confirmed booking on the cancelled session.
+- Browse query count did not grow with more group sessions/bookings.
+- System check: no issues (0 silenced). Migration drift: No changes detected.
+  Existing negative naive-datetime tests emitted RuntimeWarnings without failures.
+- Tests created/destroyed the separate PostgreSQL test database. MigrationExecutor
+  tested an existing session/booking at 0004 migrating forward to 0005, preserving
+  the booking and assigning one_on_one with derived capacity 1. Development data
+  was not reset, populated, or migrated.
+
+Migration review/status:
+- Generated tutoring.0005_remove_booking_one_confirmed_booking_per_session_and_more.
+  Depends on tutoring.0004 and the configured user model. Reviewed SQL drops the
+  session-only partial unique index, adds session_type with one_on_one for existing
+  rows, and adds the valid-type check. No bookings/status/history are deleted.
+- The booking status check and confirmed student/session unique index remain.
+  Rolling back to 0004 would require resolving multiple confirmed group bookings
+  before the old single-booking constraint can be recreated.
+- At the implementation checkpoint, development migrate --plan listed only 0005;
+  application was left to the user. Migration application was not separately
+  reported with the Insomnia results below.
+
+MANUAL INSOMNIA GROUP CHECKS: USER-CONFIRMED RESULTS.
+- Created group session 8 with capacity 4.
+- The student created confirmed booking 3.
+- Session 8 remained in available-session browsing after that booking.
+- A duplicate booking by the same student returned 400.
+- Cancelling booking 3 returned a cancelled booking, kept the session scheduled,
+  and omitted meeting_url.
+- Rebooking succeeded with a new confirmed booking, ID 4, containing meeting_url.
+These are user-reported manual results. Only the duplicate-booking HTTP status
+was reported; no other statuses are inferred. No meeting URL values, personal
+details, credentials, or tokens are recorded.
+
+MANUAL GROUP CHECKS STILL PENDING:
+- Filling all four seats and rejecting a fifth student, including browsing
+  through three confirmed seats and hiding the full session at four.
+- Cancelling a group session with multiple confirmed students, including all
+  retained cancelled histories/link removal and unchanged earlier timestamps.
+Other original checklist items remain unconfirmed: existing one_on_one/capacity=1
+records, cancelled booking history/link removal, other students' unchanged access,
+and browse privacy. These are pending expectations, not additional manual results.
+
+The 264 passing automated tests above, including concurrent last-seat coverage,
+are separate evidence and do not mark these pending manual checks complete.
+No tests were rerun for this documentation-only update. No application code,
+development migrations, staging, commits, or pushes were changed/performed by
+Codex during this update. Existing work and the unrelated root Pipfile preserved.

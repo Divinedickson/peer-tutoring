@@ -24,6 +24,8 @@ class AwareDateTimeField(serializers.DateTimeField):
 
 class SessionSubmissionSerializer(serializers.Serializer):
     course = serializers.PrimaryKeyRelatedField(queryset=Course.objects.all())
+    session_type = serializers.ChoiceField(choices=TutoringSession.Type.choices, required=False,
+                                         default=TutoringSession.Type.ONE_ON_ONE)
     topic = serializers.CharField(max_length=255, allow_blank=False)
     description = serializers.CharField(required=False, allow_blank=True, default="")
     start_at = AwareDateTimeField()
@@ -45,6 +47,7 @@ class SessionSubmissionSerializer(serializers.Serializer):
 
 
 class SessionBrowseSerializer(serializers.ModelSerializer):
+    capacity = serializers.IntegerField(read_only=True)
     tutor_name = serializers.SerializerMethodField()
     course_code = serializers.CharField(source="course.code", read_only=True)
     course_title = serializers.CharField(source="course.title", read_only=True)
@@ -57,7 +60,8 @@ class SessionBrowseSerializer(serializers.ModelSerializer):
     class Meta:
         model = TutoringSession
         fields = ("id", "tutor", "tutor_name", "course", "course_code", "course_title",
-                  "university", "university_name", "topic", "description", "start_at", "end_at", "status")
+                  "university", "university_name", "topic", "description", "start_at", "end_at", "status",
+                  "session_type", "capacity")
         read_only_fields = fields
 
 

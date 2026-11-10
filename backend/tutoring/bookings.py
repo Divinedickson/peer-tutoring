@@ -27,8 +27,13 @@ def create_booking(student, session_id):
         if (session.status != "scheduled" or session.start_at <= timezone.now() or not course.is_active
                 or not TutorCourseApproval.objects.filter(user=tutor, course=course, status="approved").exists()):
             raise ValidationError("The session is not currently available.")
-        if Booking.objects.filter(session=session, status="confirmed").exists():
+        confirmed = Booking.objects.filter(session=session, status="confirmed")
+        # The session lock is held until commit. Recount after waiting so only
+        # one request can claim the final seat, for either session type.
+        if confirmed.count() >= session.capacity:
             raise ValidationError("The session is already filled.")
+        if confirmed.filter(student=student).exists():
+            raise ValidationError("You already have a confirmed booking for this session.")
         if has_commitment_conflict(student.pk, session.start_at, session.end_at):
             raise ValidationError("Your commitments must have at least 15 minutes between them.")
         booking = Booking(student=student, session=session, status=Booking.Status.CONFIRMED)

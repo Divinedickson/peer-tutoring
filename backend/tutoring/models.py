@@ -86,6 +86,10 @@ class TutorCourseApproval(models.Model):
 
 
 class TutoringSession(models.Model):
+    class Type(models.TextChoices):
+        ONE_ON_ONE = "one_on_one", "One-on-one"
+        GROUP = "group", "Group"
+
     class Status(models.TextChoices):
         SCHEDULED = "scheduled", "Scheduled"
         CANCELLED = "cancelled", "Cancelled"
@@ -94,6 +98,7 @@ class TutoringSession(models.Model):
     course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="sessions")
     topic = models.CharField(max_length=255)
     description = models.TextField(blank=True)
+    session_type = models.CharField(max_length=10, choices=Type.choices, default=Type.ONE_ON_ONE)
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
     meeting_url = models.URLField(max_length=2048, validators=[validate_google_meet_url])
@@ -106,6 +111,7 @@ class TutoringSession(models.Model):
     class Meta:
         ordering = ("start_at", "pk")
         constraints = [
+            models.CheckConstraint(condition=models.Q(session_type__in=("one_on_one", "group")), name="valid_tutoring_session_type"),
             models.CheckConstraint(condition=models.Q(status__in=("scheduled", "cancelled")), name="valid_tutoring_session_status"),
             models.CheckConstraint(condition=models.Q(end_at__gt=models.F("start_at")), name="session_end_after_start"),
         ]
@@ -113,6 +119,11 @@ class TutoringSession(models.Model):
             models.Index(fields=("tutor", "status", "start_at"), name="session_tutor_schedule_idx"),
             models.Index(fields=("status", "start_at"), name="session_browse_idx"),
         ]
+
+    @property
+    def capacity(self):
+        # Capacity is fixed by type, never an independently editable value.
+        return 4 if self.session_type == self.Type.GROUP else 1
 
     def clean(self):
         super().clean()
@@ -147,7 +158,6 @@ class Booking(models.Model):
         ordering = ("-created_at", "-pk")
         constraints = [
             models.CheckConstraint(condition=models.Q(status__in=("confirmed", "cancelled")), name="valid_booking_status"),
-            models.UniqueConstraint(fields=("session",), condition=models.Q(status="confirmed"), name="one_confirmed_booking_per_session"),
             models.UniqueConstraint(fields=("student", "session"), condition=models.Q(status="confirmed"), name="one_confirmed_booking_per_student_session"),
         ]
 

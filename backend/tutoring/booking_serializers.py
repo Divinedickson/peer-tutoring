@@ -29,6 +29,8 @@ class BookingSubmissionSerializer(serializers.Serializer):
 
 class BookingHistorySerializer(serializers.ModelSerializer):
     session_status = serializers.CharField(source="session.status", read_only=True)
+    session_type = serializers.CharField(source="session.session_type", read_only=True)
+    capacity = serializers.IntegerField(source="session.capacity", read_only=True)
     course = serializers.IntegerField(source="session.course_id", read_only=True)
     course_code = serializers.CharField(source="session.course.code", read_only=True)
     course_title = serializers.CharField(source="session.course.title", read_only=True)
@@ -52,5 +54,6 @@ class BookingHistorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Booking
         fields = ("id", "session", "status", "session_status", "course", "course_code", "course_title",
-                  "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at", "meeting_url")
+                  "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at", "meeting_url",
+                  "session_type", "capacity")
         read_only_fields = fields

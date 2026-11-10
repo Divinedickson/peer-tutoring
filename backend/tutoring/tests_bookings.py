@@ -21,7 +21,7 @@ from .tests import TutoringFixture
 
 User = get_user_model()
 PUBLIC_BOOKING_FIELDS = {"id", "session", "status", "session_status", "course", "course_code", "course_title",
-    "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at"}
+    "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at", "session_type", "capacity"}
 
 
 class BookingTests(TutoringFixture):
@@ -236,20 +236,19 @@ class BookingTests(TutoringFixture):
             self.assertEqual(self.api.get(self.mine).status_code, 401)
             User.objects.filter(pk=self.user.pk).update(**{field: True})
 
-    def test_database_status_and_both_partial_unique_constraints_and_protect(self):
+    def test_database_status_student_session_unique_constraint_and_protect(self):
         confirmed = Booking.objects.create(student=self.user, session=self.target)
         self.assertEqual(confirmed.status, "confirmed")
         self.assertIsNone(confirmed.cancelled_at)
-        for student in (self.user, self.tutor):
-            with self.assertRaises(IntegrityError), transaction.atomic():
-                Booking.objects.create(student=student, session=self.target)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Booking.objects.create(student=self.user, session=self.target)
         with self.assertRaises(IntegrityError), transaction.atomic():
             Booking.objects.create(student=self.user, session=self.target, status="invalid")
         with self.assertRaises(ProtectedError):
             self.target.delete()
         with connection.cursor() as cursor:
             constraints = connection.introspection.get_constraints(cursor, Booking._meta.db_table)
-        self.assertTrue(constraints["one_confirmed_booking_per_session"]["unique"])
+        self.assertNotIn("one_confirmed_booking_per_session", constraints)
         self.assertTrue(constraints["one_confirmed_booking_per_student_session"]["unique"])
         Booking.objects.create(student=self.user, session=self.target, status="cancelled")
         Booking.objects.create(student=self.user, session=self.target, status="cancelled")

@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Value
+from django.db.models import Case, Count, Exists, F, OuterRef, Q, Value, When
 from django.db.models.functions import Lower, StrIndex, Substr, Trim
 from django.utils import timezone
 
@@ -79,8 +79,10 @@ def valid_tutor_sessions():
 
 
 def browsable_sessions():
-    filled = Booking.objects.filter(session_id=OuterRef("pk"), status="confirmed")
-    return valid_tutor_sessions().filter(start_at__gt=timezone.now()).filter(~Exists(filled))
+    capacity = Case(When(session_type=TutoringSession.Type.GROUP, then=Value(4)), default=Value(1))
+    return valid_tutor_sessions().filter(start_at__gt=timezone.now()).annotate(
+        confirmed_seats=Count("bookings", filter=Q(bookings__status="confirmed")),
+    ).filter(confirmed_seats__lt=capacity)
 
 
 def cancel_tutoring_session(tutor, session_id, reason):

@@ -62,11 +62,11 @@ class TutorCourseApprovalAdmin(admin.ModelAdmin):
 
 @admin.register(TutoringSession)
 class TutoringSessionAdmin(admin.ModelAdmin):
-    list_display = ("id", "tutor", "course", "topic", "start_at", "end_at", "status")
-    list_filter = ("status", "course__university")
+    list_display = ("id", "tutor", "course", "topic", "session_type", "capacity", "start_at", "end_at", "status")
+    list_filter = ("status", "session_type", "course__university")
     search_fields = ("topic", "course__code", "tutor__email")
     list_select_related = ("tutor", "course")
-    readonly_fields = tuple(field.name for field in TutoringSession._meta.fields)
+    readonly_fields = tuple(field.name for field in TutoringSession._meta.fields) + ("capacity",)
     actions = None
 
     def has_add_permission(self, request):

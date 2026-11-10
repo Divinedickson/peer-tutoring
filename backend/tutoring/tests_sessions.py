@@ -21,7 +21,7 @@ from .tests import TutoringFixture
 
 User = get_user_model()
 BROWSE_FIELDS = {"id", "tutor", "tutor_name", "course", "course_code", "course_title",
-                 "university", "university_name", "topic", "description", "start_at", "end_at", "status"}
+                 "university", "university_name", "topic", "description", "start_at", "end_at", "status", "session_type", "capacity"}
 
 
 class SessionTests(TutoringFixture):
