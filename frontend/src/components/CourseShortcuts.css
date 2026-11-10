@@ -51,6 +51,38 @@
   background: var(--color-brand-soft);
 }
 
+@media (max-width: 760px) {
+  .course-shortcuts {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 4px;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: 2px;
+    scrollbar-width: none;
+  }
+
+  .course-shortcuts::-webkit-scrollbar {
+    display: none;
+  }
+
+  .course-shortcuts-label,
+  .course-shortcut,
+  .clear-course {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .course-shortcut,
+  .clear-course {
+    min-height: 44px;
+  }
+
+  .course-shortcut:focus-visible,
+  .clear-course:focus-visible {
+    outline-offset: -3px;
+  }
+}
 @media (pointer: coarse) {
   .course-shortcut,
   .clear-course {

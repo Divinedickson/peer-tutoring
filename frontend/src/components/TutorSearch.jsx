@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { getSearchSuggestions } from '../utils/tutorSearch.js'
+import { getTutorReviewSummary, hasSubjectApproval } from '../utils/tutorTrust.js'
 import './TutorSearch.css'
 
 const suggestionGroups = [
@@ -15,7 +16,9 @@ function tutorCountLabel(count) {
 function SuggestionContent({ suggestion }) {
   if (suggestion.type === 'tutor') {
     const { tutor, course } = suggestion
-    const nextSession = tutor.sessions.find((session) => session.availableSeats > 0)
+    const canRequest = hasSubjectApproval(tutor, course.id)
+    const review = getTutorReviewSummary(tutor)
+    const nextSession = canRequest ? tutor.sessions.find((session) => session.availableSeats > 0) : undefined
 
     return (
       <>
@@ -23,10 +26,10 @@ function SuggestionContent({ suggestion }) {
         <span className="search-suggestion-copy">
           <strong>{tutor.name}</strong>
           <span>{course.name}</span>
-          {nextSession && <span className="search-suggestion-session">{nextSession.day}, {nextSession.time} · Free</span>}
+          {!canRequest ? <span className="search-suggestion-session is-unapproved">Subject approval required</span> : nextSession && <span className="search-suggestion-session">{nextSession.day}, {nextSession.time} · Free</span>}
         </span>
         <span className="search-suggestion-meta">
-          {tutor.reviewCount > 0 ? <><span aria-hidden="true">★ </span>{tutor.rating.toFixed(1)} <span className="visually-hidden">out of 5, </span>({tutor.reviewCount} reviews)</> : 'New tutor'}
+          {review.hasReviews ? <><span aria-hidden="true">★ </span>{review.rating} <span className="visually-hidden">out of 5, </span>({review.countLabel})</> : review.label}
         </span>
       </>
     )
@@ -57,7 +60,7 @@ function SuggestionContent({ suggestion }) {
   )
 }
 
-function TutorSearch({ value, onChange, onSelectSuggestion, inputRef, courses, tutors }) {
+function TutorSearch({ value, onChange, onSelectSuggestion, inputRef, courses, tutors, timeZoneLabel }) {
   const [isOpen, setIsOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
   const listboxRef = useRef(null)
@@ -208,7 +211,7 @@ function TutorSearch({ value, onChange, onSelectSuggestion, inputRef, courses, t
             )}
           </div>
           <div className="search-suggestions-footer">
-            <span>Sample profiles · Times in Eastern Time</span>
+            <span>Sample profiles · Times in {timeZoneLabel}</span>
             <span className="search-keyboard-hint">↑ ↓ to explore · Enter to choose</span>
           </div>
         </div>
