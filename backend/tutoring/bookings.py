@@ -4,7 +4,7 @@ from django.utils import timezone
 
 from universities.eligibility import require_university_eligibility
 from .models import Booking, Course, TutorCourseApproval, TutoringSession
-from .scheduling import has_commitment_conflict, lock_users
+from .scheduling import booking_is_open, has_commitment_conflict, lock_users
 
 
 def create_booking(student, session_id):
@@ -24,7 +24,10 @@ def create_booking(student, session_id):
             raise ValidationError("You cannot book your own tutoring session.")
         require_university_eligibility(student)
         require_university_eligibility(tutor, university_id=course.university_id)
-        if (session.status != "scheduled" or session.start_at <= timezone.now() or not course.is_active
+        # Read server time only after acquiring the course, user and session
+        # locks. A request waiting across the cutoff must be rejected.
+        now = timezone.now()
+        if (session.status != "scheduled" or not booking_is_open(session, now) or not course.is_active
                 or not TutorCourseApproval.objects.filter(user=tutor, course=course, status="approved").exists()):
             raise ValidationError("The session is not currently available.")
         confirmed = Booking.objects.filter(session=session, status="confirmed")
@@ -34,7 +37,10 @@ def create_booking(student, session_id):
             raise ValidationError("The session is already filled.")
         if confirmed.filter(student=student).exists():
             raise ValidationError("You already have a confirmed booking for this session.")
-        if has_commitment_conflict(student.pk, session.start_at, session.end_at):
+        # Late group joiners attend only the remaining interval. The existing
+        # conflict helper still applies its 15-minute gap at both boundaries.
+        attendance_start = max(session.start_at, now)
+        if has_commitment_conflict(student.pk, attendance_start, session.end_at):
             raise ValidationError("Your commitments must have at least 15 minutes between them.")
         booking = Booking(student=student, session=session, status=Booking.Status.CONFIRMED)
         booking.full_clean()

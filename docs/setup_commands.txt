@@ -1904,3 +1904,86 @@ are separate evidence and do not mark these pending manual checks complete.
 No tests were rerun for this documentation-only update. No application code,
 development migrations, staging, commits, or pushes were changed/performed by
 Codex during this update. Existing work and the unrelated root Pipfile preserved.
+
+36. GROUP BOOKING CUTOFF - BACKEND CHECKS COMPLETED
+
+This checkpoint supersedes the earlier future-only group booking/browsing rule.
+Earlier group Insomnia results and automated checkpoints are retained separately.
+
+Implemented behavior:
+- Group sessions accept bookings while now < start_at + 10 minutes and seats
+  remain. Booking is allowed before start, at start, and during that window;
+  exactly start_at + 10 minutes and every later instant are closed.
+- One-on-one booking retains now < start_at. Available-session browsing applies
+  the same type-specific cutoff with existing capacity/eligibility filters.
+- scheduling.py defines the shared 10-minute grace period, booking_is_open() for
+  the locked service, and booking_window_filter() for the browse SQL query.
+- Booking keeps transaction.atomic() and the existing lock order: course,
+  student/tutor user rows sorted by ID, then session. Server time is captured
+  after acquiring these locks, so a request that waits across cutoff is rejected
+  with the existing controlled 400 unavailable-booking response.
+- Use the same captured server time for attendance_start=max(start_at, now).
+  A late group join checks [now, end_at] against the student's confirmed bookings
+  and own scheduled tutoring sessions, keeping at least 15 minutes before/after.
+  Before start, the full [start_at, end_at] interval is still checked. Exactly
+  15 minutes remains valid; one second less or overlap is rejected.
+- The group's original start/end and all session/booking history remain intact.
+  No records are expired, cancelled, or deleted just because booking closes.
+- Meeting access continues for eligible confirmed participants after the cutoff.
+  Booking history uses the existing current eligibility/approval/scheduled-status
+  checks, without the browse booking-window/capacity filters. Cancellation or
+  lost eligibility still withholds the meeting URL. Browse never includes it.
+- Student cancellation can free a seat during the group window; after cutoff,
+  freeing a seat does not make the session bookable/browsable again.
+- Existing duration, 15-minute gaps, group capacity, JWT/eligibility/approval,
+  tutor creation limits, and tutor-cancellation cutoff remain in place.
+
+Commands actually run from backend/:
+pipenv run python manage.py test tutoring.tests_booking_window
+pipenv run python manage.py test tutoring
+pipenv run python manage.py check
+pipenv run python manage.py makemigrations --check --dry-run
+
+Previously reported automated results:
+- All 10 focused booking-window tests passed in 6.451 seconds.
+- All 149 tutoring tests passed in 65.989 seconds (OK), including the existing
+  capacity/concurrency, eligibility, privacy, scheduling, and cancellation tests.
+  This was the tutoring regression suite, not a rerun of the previously reported
+  264-test full-backend checkpoint.
+- Focused coverage: before/at/after start, one microsecond before cutoff, exact
+  cutoff and afterward, matching browse boundaries, unchanged one-on-one window,
+  server time advancing to cutoff while acquiring locks, filled/cancelled groups,
+  remaining attendance versus full future attendance, conflicts with both student
+  bookings and own teaching, 15-minute boundaries on either side, and retained
+  history/meeting access after closing (with eligibility still enforced).
+- Django system check: no issues (0 silenced). Migration drift: No changes detected.
+  No models changed and no migration generated/applied to development.
+- Tests created/destroyed Django's separate PostgreSQL test database. Existing
+  negative naive-datetime validation tests emitted RuntimeWarnings without failures.
+  No development records were reset or populated.
+
+MANUAL INSOMNIA GROUP CUTOFF: USER-CONFIRMED RESULTS.
+- Group session 1 started at 1:25 p.m. America/New_York time.
+- The student booked at 1:26:40 p.m. New York time, about 1 minute and 40 seconds
+  after the start. The booking was confirmed.
+- At or after the 1:35 p.m. New York cutoff, GET /api/tutoring/sessions/
+  returned an empty list.
+- GET /api/tutoring/bookings/mine/ still returned the confirmed booking with
+  its meeting_url. No meeting URL value is recorded here.
+These are user-reported manual results; no HTTP statuses are inferred.
+
+AUTOMATED COVERAGE: rejecting a new booking exactly at start_at + 10 minutes
+with 400 was covered by the previously reported booking-window tests. A new
+booking rejection at the exact cutoff was not reported as a manual check.
+No tests were rerun for this documentation-only update.
+
+Remaining manual checks: booking/browse boundaries before and exactly at start,
+new booking rejection exactly at cutoff and afterward, one-on-one closing at
+start, and late-attendance conflicts with prior/later commitments (including
+exactly 15 minutes and a shorter gap). These remain expectations, not additional
+confirmed outcomes. Prior manual four-seat/fifth-student and multi-student
+tutor-cancellation checks remain pending as previously documented.
+
+No frontend changes, dependencies, development migrations, staging, commits, or
+pushes. The unrelated root Pipfile was preserved. Credentials, token values,
+personal details, and meeting URL values are omitted from reports.

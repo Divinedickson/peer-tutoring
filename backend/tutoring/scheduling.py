@@ -4,8 +4,24 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
 from .models import Booking, TutoringSession
+
+
+GROUP_BOOKING_GRACE = timedelta(minutes=10)
+
+
+def booking_is_open(session, now):
+    grace = GROUP_BOOKING_GRACE if session.session_type == TutoringSession.Type.GROUP else timedelta()
+    return now < session.start_at + grace
+
+
+def booking_window_filter(now):
+    # The same strict cutoff as booking_is_open(), expressed for SQL browsing.
+    return Q(start_at__gt=now) | Q(
+        session_type=TutoringSession.Type.GROUP, start_at__gt=now - GROUP_BOOKING_GRACE,
+    )
 
 
 def lock_users(*user_ids):

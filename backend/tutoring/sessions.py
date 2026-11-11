@@ -10,7 +10,7 @@ from django.utils import timezone
 from universities.eligibility import require_university_eligibility
 from universities.models import UniversityEmailDomain
 from .models import Booking, Course, TutorCourseApproval, TutoringSession
-from .scheduling import has_commitment_conflict, lock_users
+from .scheduling import booking_window_filter, has_commitment_conflict, lock_users
 
 
 def create_tutoring_session(user, **data):
@@ -80,7 +80,7 @@ def valid_tutor_sessions():
 
 def browsable_sessions():
     capacity = Case(When(session_type=TutoringSession.Type.GROUP, then=Value(4)), default=Value(1))
-    return valid_tutor_sessions().filter(start_at__gt=timezone.now()).annotate(
+    return valid_tutor_sessions().filter(booking_window_filter(timezone.now())).annotate(
         confirmed_seats=Count("bookings", filter=Q(bookings__status="confirmed")),
     ).filter(confirmed_seats__lt=capacity)
 
