@@ -69,3 +69,9 @@ class SessionOwnerSerializer(SessionBrowseSerializer):
     class Meta(SessionBrowseSerializer.Meta):
         fields = SessionBrowseSerializer.Meta.fields + ("meeting_url", "created_at", "updated_at", "cancellation_reason", "cancelled_at")
         read_only_fields = fields
+
+
+class SessionHistorySerializer(SessionOwnerSerializer):
+    # Only the owner's history uses the derived label. Creation/cancellation
+    # responses retain their stored status and existing response fields.
+    status = serializers.CharField(source="history_status", read_only=True)

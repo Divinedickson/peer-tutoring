@@ -671,6 +671,18 @@ These outcomes were reported by the user; no HTTP statuses are inferred and no m
 
 **Remaining manual cutoff checks:** booking/browse boundaries before and exactly at start, new booking rejection exactly at cutoff and afterward, unchanged one-on-one closure at start, and late-attendance conflicts with prior/later commitments, including exactly 15 minutes and a shorter gap. These are pending expectations, not additional confirmed outcomes. Earlier group Insomnia results and pending four-seat/fifth-student and multi-student tutor-cancellation checks remain preserved.
 
+#### Unbooked session expiration in tutor history
+
+GET `/api/tutoring/sessions/mine/` derives an `expired` label for a scheduled session at or after `start_at + 10 minutes` if it had zero confirmed bookings at that cutoff. [session_history.py](../backend/tutoring/session_history.py) reconstructs occupancy from booking creation and cancellation timestamps. A booking cancelled after the cutoff does not retroactively expire the session, and explicit session cancellations remain `cancelled`. The session record and stored status are retained. This is a tutor-history presentation rule and requires **no database migration**; the existing one-on-one and group booking windows remain unchanged.
+
+**User-confirmed passing Insomnia smoke test**, using GET `/api/tutoring/sessions/mine/` with the tutor's Bearer token:
+
+- Unbooked group session 2 started at 5:20 p.m. New York time (`America/New_York`) and appeared as `scheduled` before its 5:30 p.m. cutoff.
+- After the cutoff, session 2 appeared as `expired` in the same tutor's history with the same ID.
+- Group session 1 had a confirmed booking at its own cutoff and still appeared as `scheduled` in the same response.
+
+These are manual results reported by the user, separate from automated coverage. No HTTP statuses or exact-cutoff manual observation are inferred, and no token values are recorded. No backend tests were rerun for this documentation-only update. The booking cutoff notes and pending manual checks above remain applicable.
+
 #### History stays visible; link access is re-evaluated
 
 GET `/api/tutoring/bookings/mine/` requires JWT authentication and scopes every lookup to `request.user`, ignoring client student selectors. It returns only that student's booking/session statuses, session type/capacity, course ID/code/title, tutor ID/name, topic, start/end, and booking creation/update/cancellation timestamps. Group bookings do not expose a participant list. It includes historical/cancelled rows even if university eligibility or approval changes. Existing active/login-verified JWT account requirements still apply; this endpoint does not bypass account authentication.

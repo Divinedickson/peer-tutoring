@@ -7,7 +7,8 @@ from rest_framework.exceptions import NotFound, ValidationError
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 from .models import TutoringSession
-from .session_serializers import SessionBrowseSerializer, SessionOwnerSerializer, SessionSubmissionSerializer
+from .session_serializers import SessionBrowseSerializer, SessionHistorySerializer, SessionOwnerSerializer, SessionSubmissionSerializer
+from .session_history import tutor_session_history
 from .sessions import browsable_sessions, cancel_tutoring_session
 from .views import TutoringView, UniversityEligible
 
@@ -37,10 +38,8 @@ class MySessionView(TutoringView):
     http_method_names = ["get"]
 
     def get(self, request):
-        sessions = TutoringSession.objects.filter(tutor=request.user).select_related(
-            "tutor", "course__university",
-        ).order_by("-start_at", "-pk")
-        return Response(SessionOwnerSerializer(sessions, many=True).data)
+        sessions = tutor_session_history(request.user)
+        return Response(SessionHistorySerializer(sessions, many=True).data)
 
 
 class CancelSessionView(TutoringView):

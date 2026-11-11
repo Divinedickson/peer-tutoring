@@ -1987,3 +1987,26 @@ tutor-cancellation checks remain pending as previously documented.
 No frontend changes, dependencies, development migrations, staging, commits, or
 pushes. The unrelated root Pipfile was preserved. Credentials, token values,
 personal details, and meeting URL values are omitted from reports.
+
+37. UNBOOKED SESSION EXPIRATION: USER-CONFIRMED INSOMNIA RESULTS
+
+GET /api/tutoring/sessions/mine/ was sent with the tutor's Bearer token.
+- Unbooked group session 2 started at 5:20 p.m. America/New_York time and
+  appeared as scheduled before its 5:30 p.m. cutoff.
+- After the cutoff, session 2 appeared as expired in the same tutor's history,
+  retaining the same session ID.
+- Group session 1 had a confirmed booking at its own cutoff and still appeared
+  as scheduled in the same response.
+
+These are user-confirmed passing manual smoke-test results. No HTTP statuses
+or exact-cutoff manual observation are inferred; no token values are recorded.
+
+The expired label is derived for tutor history at start_at + 10 minutes when
+there were zero confirmed bookings at that cutoff. The session record and its
+stored status are retained; no database migration is required. Booking audit
+timestamps preserve occupancy at the cutoff, so a booking cancelled afterward
+does not retroactively expire the session. Explicit session cancellations remain
+cancelled. Existing one-on-one and group booking windows are unchanged; the
+booking cutoff notes and remaining manual checks above still apply.
+
+No backend tests were rerun for this documentation-only update.
