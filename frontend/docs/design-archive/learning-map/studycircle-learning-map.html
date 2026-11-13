@@ -1,0 +1,182 @@
+<div id="sc-learning-preview" class="viz-dotted-background">
+  <style>
+    #sc-learning-preview { padding: 14px 0; color-scheme: light dark; }
+    #sc-learning-preview .sc-profile { --sc-bg: light-dark(#ffffff,#171c2c); --sc-fg: light-dark(#1c2940,#edf0fa); --sc-muted: light-dark(#616d83,#b1bad0); --sc-line: light-dark(#e2e5ef,#343c52); --sc-soft: light-dark(#f6f7fb,#1e2537); --sc-brand: light-dark(#514bcb,#b0aaff); --sc-tint: light-dark(#eeedff,#2d2a4a); --sc-green: light-dark(#176b5b,#8ed6c1); font: 14px/1.5 Inter, ui-sans-serif, system-ui, sans-serif; color: var(--sc-fg); background: var(--sc-bg); border: 1px solid var(--sc-line); border-radius: 8px; overflow: hidden; }
+    #sc-learning-preview .sc-profile *, #sc-learning-preview .sc-profile *::before, #sc-learning-preview .sc-profile *::after { box-sizing: border-box; }
+    #sc-learning-preview .sc-profile h2, #sc-learning-preview .sc-profile h3, #sc-learning-preview .sc-profile p { margin: 0; }
+    #sc-learning-preview .sc-profile button { font: inherit; }
+    #sc-learning-preview .sc-profile i[data-lucide] { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; line-height: 1; }
+    #sc-learning-preview .sc-top { display: flex; align-items: center; gap: 10px; padding: 18px 110px 16px 24px; border-bottom: 1px solid var(--sc-line); flex-wrap: wrap; }
+    #sc-learning-preview .sc-wordmark { font-size: 16px; font-weight: 700; letter-spacing: -.4px; color: var(--sc-brand); }
+    #sc-learning-preview .sc-concept { color: var(--sc-muted); font-size: 11px; letter-spacing: .03em; border-left: 1px solid var(--sc-line); padding-left: 10px; }
+    #sc-learning-preview .sc-intro { padding: 22px 24px 0; }
+    #sc-learning-preview .sc-identity { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+    #sc-learning-preview .sc-avatar { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--sc-tint); color: var(--sc-brand); font-weight: 650; font-size: 12px; }
+    #sc-learning-preview .sc-name { font-weight: 650; font-size: 13px; }
+    #sc-learning-preview .sc-subtle { color: var(--sc-muted); font-size: 12px; }
+    #sc-learning-preview .sc-intro h2 { font-size: clamp(23px,4vw,29px); line-height: 1.2; letter-spacing: -.9px; font-weight: 650; margin-bottom: 7px; }
+    #sc-learning-preview .sc-intro > p { color: var(--sc-muted); font-size: 13px; }
+    #sc-learning-preview .sc-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 18px 24px 0; font-size: 11px; color: var(--sc-muted); }
+    #sc-learning-preview .sc-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    #sc-learning-preview .sc-legend svg { width: 13px; height: 13px; }
+    #sc-learning-preview .sc-map { height: 365px; margin: 10px 10px 0; position: relative; isolation: isolate; }
+    #sc-learning-preview .sc-map.sc-dots { background-image: radial-gradient(circle,var(--sc-line) .7px,transparent .85px); background-size: 21px 21px; }
+    #sc-learning-preview .sc-connections { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; }
+    #sc-learning-preview .sc-connections line { stroke: var(--sc-line); stroke-width: 1.4px; }
+    #sc-learning-preview .sc-connections line.sc-selected-line { stroke: var(--sc-brand); stroke-width: 1.8px; }
+    #sc-learning-preview .sc-center { position: absolute; left: 50%; top: 42%; transform: translate(-50%,-50%); display: grid; justify-items: center; gap: 5px; }
+    #sc-learning-preview .sc-center .sc-avatar { width: 48px; height: 48px; font-size: 15px; box-shadow: 0 0 0 9px var(--sc-bg); }
+    #sc-learning-preview .sc-center-label { font-size: 11px; color: var(--sc-muted); background: var(--sc-bg); padding: 0 5px; }
+    #sc-learning-preview .sc-subject { position: absolute; transform: translate(-50%,-50%); margin: 0; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; background: var(--sc-soft); border: 1px solid var(--sc-line); border-radius: 5px; padding: 5px 10px; white-space: nowrap; }
+    #sc-learning-preview .sc-topic { position: absolute; left: var(--node-x); top: var(--node-y); transform: translate(-50%,-50%); padding: 8px 10px; min-height: 48px; border: 1px solid var(--sc-line); border-radius: 7px; background: var(--sc-bg); color: var(--sc-fg); display: flex; align-items: center; gap: 7px; text-align: left; box-shadow: 0 3px 9px light-dark(#212e4510,#00000019); transition: border-color 150ms, background-color 150ms; }
+    #sc-learning-preview .sc-topic:hover { background: var(--sc-soft); border-color: var(--sc-brand); }
+    #sc-learning-preview .sc-topic[aria-pressed="true"] { border-color: var(--sc-brand); background: var(--sc-tint); box-shadow: 0 0 0 3px light-dark(#514bcb12,#b0aaff16); }
+    #sc-learning-preview .sc-node-icon { display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--sc-soft); color: var(--sc-muted); }
+    #sc-learning-preview .sc-node-icon svg { width: 13px; height: 13px; }
+    #sc-learning-preview [data-stage="Showcased"] .sc-node-icon { background: var(--sc-tint); color: var(--sc-brand); }
+    #sc-learning-preview [data-stage="Practised"] .sc-node-icon { background: light-dark(#edf7f3,#223c36); color: var(--sc-green); }
+    #sc-learning-preview .sc-topic-label { display: block; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    #sc-learning-preview .sc-topic-stage { display: block; font-size: 11px; color: var(--sc-muted); white-space: nowrap; }
+    #sc-learning-preview .sc-simple-labels .sc-topic-stage { display: none; }
+    #sc-learning-preview .sc-detail { border-top: 1px solid var(--sc-line); padding: 21px 24px 22px; background: var(--sc-soft); }
+    #sc-learning-preview .sc-detail-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    #sc-learning-preview .sc-eyebrow { font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--sc-muted); }
+    #sc-learning-preview .sc-detail h3 { font-size: 18px; font-weight: 650; line-height: 1.25; margin-top: 3px; letter-spacing: -.4px; }
+    #sc-learning-preview .sc-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; background: var(--sc-bg); border: 1px solid var(--sc-line); border-radius: 5px; font-size: 11px; }
+    #sc-learning-preview .sc-status svg { width: 13px; height: 13px; }
+    #sc-learning-preview .sc-breakthrough { font-size: 17px; font-weight: 500; letter-spacing: -.25px; margin: 17px 0 16px !important; max-width: 540px; }
+    #sc-learning-preview .sc-records { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    #sc-learning-preview .sc-record-title { font-size: 11px; font-weight: 650; margin-bottom: 4px !important; }
+    #sc-learning-preview .sc-record-copy { font-size: 12px; color: var(--sc-muted); }
+    #sc-learning-preview .sc-detail-bottom { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; border-top: 1px solid var(--sc-line); padding-top: 15px; margin-top: 18px; }
+    #sc-learning-preview .sc-feature { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--sc-brand); background: var(--sc-tint); border: 1px solid transparent; border-radius: 5px; padding: 8px 11px; min-height: 36px; font-size: 12px; font-weight: 600; }
+    #sc-learning-preview .sc-feature:hover { border-color: var(--sc-brand); }
+    #sc-learning-preview .sc-feature[aria-pressed="true"] { background: var(--sc-brand); color: light-dark(#ffffff,#171c2c); }
+    #sc-learning-preview .sc-feature svg { width: 14px; height: 14px; }
+    #sc-learning-preview .sc-footnote { color: var(--sc-muted); font-size: 11px; }
+    #sc-learning-preview .sc-featured { padding: 14px 24px; display: flex; align-items: center; gap: 9px; flex-wrap: wrap; border-top: 1px solid var(--sc-line); font-size: 11px; }
+    #sc-learning-preview .sc-featured-label { font-weight: 600; }
+    #sc-learning-preview .sc-featured-topic { color: var(--sc-brand); display: inline-flex; gap: 4px; align-items: center; }
+    #sc-learning-preview .sc-featured-topic svg { width: 12px; height: 12px; }
+    #sc-learning-preview [hidden] { display: none !important; }
+    @media (max-width: 560px) {
+      #sc-learning-preview .sc-top { padding-left: 16px; padding-right: 95px; }
+      #sc-learning-preview .sc-intro { padding: 18px 16px 0; }
+      #sc-learning-preview .sc-legend { padding: 16px 16px 0; gap: 12px; }
+      #sc-learning-preview .sc-map { height: auto; margin: 20px 16px; background: none !important; }
+      #sc-learning-preview .sc-connections, #sc-learning-preview .sc-center { display: none; }
+      #sc-learning-preview .sc-cluster + .sc-cluster { margin-top: 18px; }
+      #sc-learning-preview .sc-subject { position: static; transform: none; display: inline-block; margin-bottom: 9px; font-size: 11px; }
+      #sc-learning-preview .sc-topics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; padding-left: 9px; border-left: 2px solid var(--sc-line); }
+      #sc-learning-preview .sc-topic { position: static; transform: none; padding: 8px 5px; flex-direction: column; gap: 4px; text-align: center; min-width: 0; }
+      #sc-learning-preview .sc-topic-label { font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+      #sc-learning-preview .sc-topic-stage { font-size: 11px; }
+      #sc-learning-preview .sc-detail { padding: 18px 16px; }
+      #sc-learning-preview .sc-featured { padding: 14px 16px; }
+      #sc-learning-preview .sc-records { gap: 13px; }
+      #sc-learning-preview .sc-breakthrough { font-size: 16px; }
+    }
+    @media (pointer: coarse) { #sc-learning-preview .sc-feature { min-height: 44px; } }
+    @media (prefers-reduced-motion: reduce) { #sc-learning-preview .sc-topic { transition: none; } }
+  </style>
+  <section class="sc-profile" aria-label="StudyCircle learning map concept">
+    <div class="sc-top"><span class="sc-wordmark">studycircle.</span><span class="sc-concept">Profile concept · Sample data</span></div>
+    <header class="sc-intro">
+      <div class="sc-identity"><span class="sc-avatar" aria-hidden="true">SB</span><div><div class="sc-name">Sam's learning story</div><div class="sc-subtle">A little progress, made visible.</div></div></div>
+      <h2>Your learning, taking shape.</h2>
+      <p>Explore a topic to see the story behind it.</p>
+    </header>
+    <div class="sc-legend" aria-label="Topic stages">
+      <span><i data-lucide="circle" aria-hidden="true">○</i>Working on</span>
+      <span><i data-lucide="check" aria-hidden="true">✓</i>Practised</span>
+      <span><i data-lucide="star" aria-hidden="true">☆</i>Showcased</span>
+    </div>
+    <div class="sc-map sc-dots" aria-label="Learning topics grouped by subject">
+      <svg class="sc-connections" aria-hidden="true"></svg>
+      <div class="sc-center" aria-hidden="true"><span class="sc-avatar">SB</span><span class="sc-center-label">Your learning</span></div>
+      <section class="sc-cluster" data-subject="Python"><h3 class="sc-subject" style="left:25%;top:35%">Python</h3><div class="sc-topics"></div></section>
+      <section class="sc-cluster" data-subject="Calculus"><h3 class="sc-subject" style="left:75%;top:35%">Calculus</h3><div class="sc-topics"></div></section>
+      <section class="sc-cluster" data-subject="Academic writing"><h3 class="sc-subject" style="left:50%;top:70%">Academic writing</h3><div class="sc-topics"></div></section>
+    </div>
+    <section class="sc-detail" aria-label="Selected learning topic" aria-live="polite" aria-atomic="true"></section>
+    <div class="sc-featured" aria-live="polite"><span class="sc-featured-label">Profile highlights</span><span class="sc-featured-content sc-subtle">Choose a showcased topic to feature here.</span></div>
+  </section>
+  <script>
+  (() => {
+    const root = document.getElementById('sc-learning-preview');
+    const map = root.querySelector('.sc-map');
+    const detail = root.querySelector('.sc-detail');
+    const featured = root.querySelector('.sc-featured-content');
+    const icons = {'Working on':'circle','Practised':'check','Showcased':'star'};
+    const subjects = {Python:[25,35],Calculus:[75,35],'Academic writing':[50,70]};
+    const topics = [
+      {id:'loops',subject:'Python',name:'Loops',stage:'Practised',x:12,y:12,statement:'I practised turning repeated steps into a loop.',goal:'Use loops to process a list without repeating code.',practice:'A list-processing exercise and a tutoring session.',evidence:'Practice recorded by student'},
+      {id:'debugging',subject:'Python',name:'Debugging',stage:'Showcased',x:33,y:12,statement:'I can now trace and fix a Python error.',goal:'Read a traceback and find the line causing a bug.',practice:'Fixed three errors in a small expense tracker.',evidence:'Student-added example',work:'Expense tracker: corrected a type error, an off-by-one loop and an incorrect total.'},
+      {id:'functions',subject:'Python',name:'Functions',stage:'Working on',x:13,y:56,statement:'I’m learning to turn a repeated task into a function.',goal:'Write a reusable function with a clear return value.',practice:'Trying a function that calculates a weekly average.',evidence:'Goal in progress'},
+      {id:'limits',subject:'Calculus',name:'Limits',stage:'Practised',x:67,y:12,statement:'I practised finding limits from graphs and tables.',goal:'Explain what a function approaches near a point.',practice:'Worked through five graph-based questions.',evidence:'Practice recorded by student'},
+      {id:'derivatives',subject:'Calculus',name:'Derivatives',stage:'Showcased',x:88,y:12,statement:'I can now explain what a derivative tells me.',goal:'Connect a slope on a graph to a rate of change.',practice:'Annotated a position graph and explained its slope.',evidence:'Student-added example',work:'An annotated position–time graph showing where an object speeds up, slows down and stops.'},
+      {id:'integrals',subject:'Calculus',name:'Integrals',stage:'Working on',x:87,y:56,statement:'I’m connecting area under a curve to accumulation.',goal:'Explain an integral before applying a formula.',practice:'Comparing rectangle estimates with a curve.',evidence:'Goal in progress'},
+      {id:'structure',subject:'Academic writing',name:'Structure',stage:'Practised',x:25,y:88,statement:'I practised giving each paragraph a clear purpose.',goal:'Organise an essay around one main argument.',practice:'Reworked an outline during a tutoring session.',evidence:'Practice recorded by student'},
+      {id:'arguments',subject:'Academic writing',name:'Arguments',stage:'Working on',x:50,y:91,statement:'I’m building a stronger argument from evidence.',goal:'Link a claim, evidence and explanation clearly.',practice:'Drafting a paragraph with a counterargument.',evidence:'Goal in progress'},
+      {id:'sources',subject:'Academic writing',name:'Sources',stage:'Showcased',x:75,y:88,statement:'I can now explain why a source supports my claim.',goal:'Choose relevant sources and explain their value.',practice:'Compared two sources for a research paragraph.',evidence:'Student-added example',work:'A short source comparison explaining relevance, credibility and limitations.'}
+    ];
+    let selected = 'debugging';
+    let pinned = [];
+    const design = {topicLabels:true,dottedMap:true};
+    function icon(name) { const fallback={circle:'○',check:'✓',star:'☆',pin:'+'}; return '<i data-lucide="'+name+'" aria-hidden="true">'+(fallback[name]||'')+'</i>'; }
+    topics.forEach(topic => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sc-topic cursor-interaction';
+      button.dataset.topic = topic.id;
+      button.dataset.stage = topic.stage;
+      button.style.setProperty('--node-x', topic.x+'%');
+      button.style.setProperty('--node-y', topic.y+'%');
+      button.setAttribute('aria-label',topic.subject+': '+topic.name+', '+topic.stage);
+      button.setAttribute('aria-pressed','false');
+      button.innerHTML = '<span class="sc-node-icon">'+icon(icons[topic.stage])+'</span><span><span class="sc-topic-label">'+topic.name+'</span><span class="sc-topic-stage">'+topic.stage+'</span></span>';
+      root.querySelector('[data-subject="'+topic.subject+'"] .sc-topics').appendChild(button);
+      button.addEventListener('click', () => { selected=topic.id; render(); save(); });
+    });
+    const ns='http://www.w3.org/2000/svg';
+    const edges=root.querySelector('.sc-connections');
+    function line(x1,y1,x2,y2,id) {
+      const edge=document.createElementNS(ns,'line');
+      Object.entries({x1:x1+'%',y1:y1+'%',x2:x2+'%',y2:y2+'%'}).forEach(([key,value])=>edge.setAttribute(key,value));
+      if(id) edge.dataset.edge=id;
+      edges.appendChild(edge);
+    }
+    Object.values(subjects).forEach(([x,y])=>line(50,42,x,y));
+    topics.forEach(t=>line(subjects[t.subject][0],subjects[t.subject][1],t.x,t.y,t.id));
+    function render() {
+      const topic=topics.find(t=>t.id===selected)||topics[1];
+      root.querySelectorAll('.sc-topic').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.topic===topic.id)));
+      root.querySelectorAll('[data-edge]').forEach(e=>e.classList.toggle('sc-selected-line',e.dataset.edge===topic.id));
+      detail.innerHTML='<div class="sc-detail-top"><div><div class="sc-eyebrow">'+topic.subject+'</div><h3>'+topic.name+'</h3></div><span class="sc-status">'+icon(icons[topic.stage])+topic.stage+'</span></div><p class="sc-breakthrough">'+topic.statement+'</p><div class="sc-records"><div><p class="sc-record-title">Learning goal</p><p class="sc-record-copy">'+topic.goal+'</p></div><div><p class="sc-record-title">'+(topic.work?'My showcase':'Practice note')+'</p><p class="sc-record-copy">'+(topic.work||topic.practice)+'</p></div></div><div class="sc-detail-bottom"><span class="sc-footnote">'+topic.evidence+' · Sample data</span>'+(topic.stage==='Showcased'?'<button type="button" class="sc-feature cursor-interaction" aria-pressed="'+pinned.includes(topic.id)+'">'+icon(pinned.includes(topic.id)?'check':'pin')+(pinned.includes(topic.id)?'Featured on profile':'Feature on profile')+'</button>':'<span class="sc-footnote">Progress at your own pace.</span>')+'</div>';
+      const pin=detail.querySelector('.sc-feature');
+      if(pin)pin.addEventListener('click',()=>{pinned=pinned.includes(topic.id)?pinned.filter(id=>id!==topic.id):[...pinned,topic.id];render();save();});
+      featured.innerHTML = pinned.length ? pinned.map(id=>'<span class="sc-featured-topic">'+icon('star')+topics.find(t=>t.id===id).name+'</span>').join(' &nbsp; ') : 'Choose a showcased topic to feature here.';
+      if(globalThis.lucide)globalThis.lucide.createIcons({attrs:{width:16,height:16}});
+    }
+    function applyState(snapshot) {
+      const state=snapshot?.privateContent;
+      if(!state||state.version!==1)return;
+      if(topics.some(t=>t.id===state.selected))selected=state.selected;
+      if(Array.isArray(state.pinned))pinned=[...new Set(state.pinned)].filter(id=>topics.some(t=>t.id===id&&t.stage==='Showcased'));
+    }
+    function save(){
+      const topic=topics.find(t=>t.id===selected);
+      const result=window.openai?.setWidgetState?.({modelContent:{concept:'StudyCircle learning map',sampleData:true,selectedTopic:topic.subject+' / '+topic.name,featuredTopics:pinned.map(id=>topics.find(t=>t.id===id).name)},privateContent:{version:1,selected,pinned}});
+      if(result?.catch)result.catch(()=>{});
+    }
+    applyState(window.openai?.widgetState);
+    render();
+    window.addEventListener('openai:set_globals',event=>{if(event.detail?.globals?.widgetState){applyState(event.detail.globals.widgetState);render();}});
+    if(globalThis.Tweak){
+      const tweak=new Tweak({container:root.querySelector('.sc-profile'),onChange:()=>{map.classList.toggle('sc-simple-labels',!design.topicLabels);map.classList.toggle('sc-dots',design.dottedMap);}});
+      tweak.addToggle(design,'topicLabels',{label:'Show stage beneath each topic'});
+      tweak.addToggle(design,'dottedMap',{label:'Dotted map background'});
+    }
+  })();
+  </script>
+</div>

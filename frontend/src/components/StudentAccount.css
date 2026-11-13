@@ -1,0 +1,47 @@
+.student-account-page { width: min(100%, 820px); margin: 34px auto 64px; }
+.student-account-intro { margin-bottom: 26px; max-width: 680px; }
+.student-account-intro h1 { margin: 12px 0; font-size: clamp(1.7rem, 4vw, 2.5rem); line-height: 1.18; letter-spacing: -.035em; }
+.student-account-intro p { color: var(--color-text-muted); line-height: 1.7; }
+.student-account-card { padding: clamp(18px, 4vw, 36px); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-card); }
+.student-account-card form, .student-fields, .student-confirmation { display: grid; gap: 22px; min-width: 0; }
+.student-fields { padding: 0; margin: 0; border: 0; }
+.student-field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.student-field { min-width: 0; }
+.student-field > label { display: block; margin-bottom: 8px; font-size: .875rem; font-weight: 600; }
+.student-field label > span { color: var(--color-text-muted); font-weight: 400; margin-left: 6px; }
+.student-field > input, .student-field > select { width: 100%; min-width: 0; min-height: 46px; padding: 11px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-background); color: var(--color-text); }
+.student-account-card a { color: var(--color-brand); }
+.student-account-card a.application-primary { color: #fff; }
+.student-field input[aria-invalid='true'] { border-color: #b93d50; }
+.student-field-hint, .student-password-help, .student-account-switch { color: var(--color-text-muted); font-size: .8125rem; line-height: 1.65; }
+.student-field-hint { margin: 8px 0 0; }
+.student-password-help { display: flex; align-items: start; justify-content: space-between; gap: 16px; margin-top: -12px; }
+.student-password-help button { flex-shrink: 0; }
+.student-field-error { margin: 8px 0 0; color: #ac243b; font-size: .8125rem; line-height: 1.6; }
+.student-account-error { padding: 16px; margin-bottom: 22px; border-left: 3px solid #b93d50; background: #fff0f2; color: #922139; line-height: 1.65; overflow-wrap: anywhere; }
+.student-account-notice { margin: 0; padding: 14px 16px; background: var(--color-brand-soft); color: var(--color-text); font-size: .8125rem; line-height: 1.7; border-radius: var(--radius-control); }
+.student-account-notice p { margin: 0 0 8px; }
+.student-form-progress { display: flex; flex-wrap: wrap; list-style: none; gap: 10px 22px; margin: 0 0 2px; padding: 0 0 20px; border-bottom: 1px solid var(--color-border); color: var(--color-text-muted); font-size: .8125rem; line-height: 1.7; }
+.student-form-progress [aria-current='step'] { color: var(--color-brand); font-weight: 700; }
+.student-confirm-check { display: flex; align-items: start; gap: 12px; font-size: .875rem; line-height: 1.6; cursor: pointer; }
+.student-confirm-check input { width: 18px; height: 18px; margin: 3px 0 0; flex-shrink: 0; accent-color: var(--color-brand); }
+.student-form-actions { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 8px; }
+.student-form-actions button, .student-confirmation > button, .student-confirmation > a { min-height: 46px; justify-content: center; text-align: center; }
+.student-account-card button:disabled { opacity: .55; cursor: not-allowed; }
+.student-review dl, .student-status-details { margin: 0; }
+.student-review dl > div, .student-status-details > div { padding: 14px 0; border-bottom: 1px solid var(--color-border); }
+.student-review dt, .student-status-details dt { font-size: .8125rem; color: var(--color-text-muted); margin-bottom: 6px; }
+.student-review dd, .student-status-details dd { margin: 0; font-size: .9375rem; overflow-wrap: anywhere; line-height: 1.6; }
+.student-review > p { margin-top: 20px; }
+.student-confirmation h2 { margin: 0; font-size: 1.3rem; }
+.student-confirmation > p { margin: 0; line-height: 1.7; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.student-status-label { width: fit-content; padding: 6px 10px; background: var(--color-brand-soft); color: var(--color-brand); font-size: .75rem; font-weight: 600; border-radius: var(--radius-control); }
+.student-account-switch { margin: 24px 0 0; border-top: 1px solid var(--color-border); padding-top: 20px; }
+.student-resend { border-top: 1px solid var(--color-border); padding-top: 20px; }
+.student-resend summary { cursor: pointer; color: var(--color-brand); font-size: .875rem; line-height: 1.7; }
+.student-resend form { margin-top: 18px; }
+.student-saved-identity { padding: 16px; border: 1px solid var(--color-border); background: var(--color-background); line-height: 1.7; overflow-wrap: anywhere; }
+.student-saved-identity p { margin: 6px 0; font-size: .875rem; }
+:root[data-theme='dark'] .student-account-error { background: #35222e; color: #ffb8c4; }
+:root[data-theme='dark'] .student-field-error { color: #ffb8c4; }
+@media (max-width: 560px) { .student-field-pair { grid-template-columns: minmax(0, 1fr); } .student-account-page { margin-top: 22px; } .student-password-help { flex-wrap: wrap; } .student-form-actions > * { width: 100%; } }

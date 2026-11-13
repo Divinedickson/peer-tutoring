@@ -1,5 +1,7 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { filterOptions } from '../data/filterOptions.js'
+import AppLink from './AppLink.jsx'
+import { getSchoolName, hasLearnerSchool } from '../utils/schoolSelection.js'
 import './TutorFilters.css'
 
 function SelectField({ label, value, onChange, options, hint, compact = false }) {
@@ -29,11 +31,10 @@ export function ActiveTutorFilters({ chips, onRemove, onClearAll }) {
   )
 }
 
-function TutorFilterFields({ filters, onChange, universities, learnerSchoolId, onSchoolChange, timeZoneLabel, today }) {
-  const [schoolPickerOpen, setSchoolPickerOpen] = useState(false)
+function TutorFilterFields({ filters, onChange, universities, learnerSchoolId, learnerSchoolName, schoolStatusHref, onSchoolStatus, schoolVerified, timeZoneLabel, today }) {
   const dateId = useId()
-  const schoolId = useId()
-  const school = universities.find((university) => university.id === learnerSchoolId)
+  const schoolName = getSchoolName(learnerSchoolId, learnerSchoolName, universities)
+  const hasSchool = schoolVerified && hasLearnerSchool({ learnerSchoolId, learnerSchoolName })
   const extraCount = ['language', 'minRating', 'year'].filter((key) => filters[key]).length
   const change = (key) => (value) => onChange(key, value)
 
@@ -56,15 +57,10 @@ function TutorFilterFields({ filters, onChange, universities, learnerSchoolId, o
         <SelectField label="Learning level" value={filters.level} onChange={change('level')} options={filterOptions.level} hint="The level of support offered." />
         <SelectField label="Session duration" value={filters.duration} onChange={change('duration')} options={filterOptions.duration} />
         <div className="school-filter">
-          <SelectField label="School or university" value={filters.school} onChange={change('school')} options={filterOptions.school.map((option) => ({ ...option, disabled: option.value === 'my-school' && !learnerSchoolId }))} />
-          {school && <p className="filter-school-name">Your school: {school.name}</p>}
-          <button className="filter-school-link" type="button" aria-expanded={schoolPickerOpen} aria-controls={schoolId} onClick={() => setSchoolPickerOpen((open) => !open)}>
-            {schoolPickerOpen ? 'Close school selection' : school ? 'Change your school' : 'Add your school'}
-          </button>
-          <div className="school-picker" id={schoolId} hidden={!schoolPickerOpen}>
-            <SelectField label="Your school" value={learnerSchoolId} onChange={onSchoolChange} options={[{ value: '', label: 'Choose your school', disabled: true }, ...universities.map((university) => ({ value: university.id, label: university.name }))]} />
-            <p className="filter-hint">Sample schools for this preview. Your choice applies to this search.</p>
-          </div>
+          <SelectField label="School or university" value={filters.school} onChange={change('school')} options={filterOptions.school.map((option) => ({ ...option, disabled: option.value === 'my-school' && !hasSchool }))} />
+          {schoolVerified && schoolName && <p className="filter-school-name">Your school: {schoolName}<br /><span className="filter-hint">School email verified · Saved on your account</span></p>}
+          {!schoolVerified && <p className="filter-hint">Verify your school email to use “My school”.</p>}
+          <AppLink className="filter-school-link" href={schoolStatusHref} onNavigate={onSchoolStatus}>Student school details</AppLink>
         </div>
       </div>
       <details className="extra-tutor-filters">
@@ -79,7 +75,7 @@ function TutorFilterFields({ filters, onChange, universities, learnerSchoolId, o
   )
 }
 
-function TutorFilters({ filters, onChange, onClearAll, universities, learnerSchoolId, onSchoolChange, timeZoneLabel, today, activeCount, resultCount, onShowResults, controlsRef }) {
+function TutorFilters({ filters, onChange, onClearAll, universities, learnerSchoolId, learnerSchoolName, schoolStatusHref, onSchoolStatus, schoolVerified, timeZoneLabel, today, activeCount, resultCount, onShowResults, controlsRef }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const sheetId = useId()
   const titleId = useId()
@@ -88,7 +84,7 @@ function TutorFilters({ filters, onChange, onClearAll, universities, learnerScho
   const closeRef = useRef(null)
   const desktopPanelRef = useRef(null)
   const showResultsAfterClose = useRef(false)
-  const fieldProps = { filters, onChange, universities, learnerSchoolId, onSchoolChange, timeZoneLabel, today }
+  const fieldProps = { filters, onChange, universities, learnerSchoolId, learnerSchoolName, schoolStatusHref, onSchoolStatus, schoolVerified, timeZoneLabel, today }
 
   useEffect(() => {
     const mobileLayout = window.matchMedia('(max-width: 1023px)')

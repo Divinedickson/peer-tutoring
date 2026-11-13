@@ -77,3 +77,18 @@ test('notes are optional and capped without changing the original text', () => {
   assert.equal(createPreviewRequest(tutor, slot, '', { now }).note, '')
   assert.equal(createPreviewRequest(tutor, slot, 'x'.repeat(600), { now }).note.length, 500)
 })
+
+test('saved requests retain topic snapshots and goals while old requests without topics remain readable', () => {
+  const learningFocus = { topicIds: ['debugging', 'functions'], otherTopicEnabled: true, otherTopic: 'Working with CSV files' }
+  const listedTutor = { ...tutor, topics: ['debugging'] }
+  const current = createPreviewRequest(listedTutor, slot, 'I want to fix errors in my assignment.', { now, id: 'topic-request', learningFocus })
+  assert.equal(current.status, 'pending')
+  assert.equal(current.learningFocus.topics.find((topic) => topic.id === 'debugging').listedByTutor, true)
+  assert.equal(current.learningFocus.topics.find((topic) => topic.id === 'functions').listedByTutor, false)
+  const legacy = request({ id: 'legacy-request' })
+  delete legacy.learningFocus
+  const storage = memoryStorage()
+  assert.equal(savePreviewRequests([current, legacy], storage), true)
+  assert.deepEqual(loadPreviewRequests(storage), [current, legacy])
+  assert.equal(loadPreviewRequests(storage)[0].note, 'I want to fix errors in my assignment.')
+})

@@ -52,3 +52,49 @@ test('learning notes and arbitrary saved properties never enter URLs', () => {
   assert.equal(parseNavigation('/tutors/maya?note=hidden').profileId, 'maya')
   assert.equal(Object.hasOwn(parseNavigation('/tutors/maya?note=hidden'), 'note'), false)
 })
+
+test('an unlisted school and its active filter survive a shareable-link round trip', () => {
+  const original = normalizeNavigation({ ...defaultNavigation, learnerSchoolId: 'other', learnerSchoolName: 'Arts & Science College', filters: { school: 'my-school' } })
+  const href = navigationHref(original)
+  assert.match(href, /schoolId=other/)
+  assert.match(href, /schoolName=Arts\+%26\+Science\+College/)
+  assert.deepEqual(parseNavigation(href), original)
+})
+
+test('unfinished custom school choices preserve the picker but cannot activate My school', () => {
+  const pending = parseNavigation('/tutors?schoolId=other&school=my-school&schoolName=%20')
+  assert.equal(pending.learnerSchoolId, 'other')
+  assert.equal(pending.filters.school, '')
+  const listed = parseNavigation('/tutors?schoolId=wpu&schoolName=Ignore+this+stale+name&school=my-school')
+  assert.equal(listed.learnerSchoolName, '')
+  assert.equal(listed.filters.school, 'my-school')
+  assert.doesNotMatch(navigationHref(listed), /schoolName/)
+  assert.equal(parseNavigation('/tutors?schoolId=other&schoolName=' + 'A'.repeat(120)).learnerSchoolName.length, 100)
+})
+
+
+test('sign-in returns to a canonical local search without exposing unknown query values', () => {
+  const target = '/tutors/jordan?section=sessions&course=python&level=beginner&token=secret&note=private'
+  const href = navigationHref({ ...defaultNavigation, activePage: 'signin', signInReturnTo: target })
+  const state = parseNavigation(href)
+  assert.equal(state.activePage, 'signin')
+  assert.equal(state.signInReturnTo, '/tutors/jordan?section=sessions&course=python&level=beginner')
+  assert(!href.includes('secret') && !href.includes('private'))
+  assert.equal(navigationHref(parseNavigation('/sign-in')), '/sign-in')
+})
+
+test('sign-in rejects external and recursive destinations', () => {
+  for (const target of ['https://example.com', '//example.com/path', '/\\example.com', '/sign-in?next=/courses', '/not-found', '/courses#fragment']) {
+    const href = '/sign-in?next=' + encodeURIComponent(target)
+    assert.equal(parseNavigation(href).signInReturnTo, '/tutors')
+    assert.equal(navigationHref(parseNavigation(href)), '/sign-in')
+  }
+})
+
+test('application and session views can be resumed from a directly opened sign-in link', () => {
+  for (const destination of ['/become-a-tutor', '/sessions?view=pending', '/courses?q=physics&category=college']) {
+    const state = parseNavigation('/sign-in?next=' + encodeURIComponent(destination))
+    assert.equal(state.signInReturnTo, destination)
+    assert.equal(navigationHref(state), '/sign-in?next=' + encodeURIComponent(destination).replace(/%20/g, '+'))
+  }
+})

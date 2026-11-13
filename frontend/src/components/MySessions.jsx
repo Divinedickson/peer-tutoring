@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { getBookingStatus } from '../utils/bookingPreview.js'
 import SessionDetails from './SessionDetails.jsx'
+import BookingLearningFocus from './BookingLearningFocus.jsx'
 import AppLink from './AppLink.jsx'
 import './Booking.css'
 
@@ -16,7 +17,8 @@ function SessionCard({ booking, tutor, course, timeZone, timeZoneLabel, onOpenTu
       <h2>{course.name}</h2>
       <AppLink className="my-session-tutor" href={getTutorHref(tutor.id)} data-focus-key={`session-${booking.id}-tutor`} onNavigate={() => onOpenTutor(tutor)}><span className="my-session-avatar" aria-hidden="true">{tutor.initials}</span><span>With {tutor.name}</span><span aria-hidden="true">↗</span></AppLink>
       <SessionDetails session={booking.session} timeZone={timeZone} timeZoneLabel={timeZoneLabel} />
-      {booking.note && <details className="my-session-note"><summary>Your learning note</summary><p>{booking.note}</p></details>}
+      <BookingLearningFocus learningFocus={booking.learningFocus} />
+      {booking.note && <details className="my-session-note"><summary>Extra learning details</summary><p>{booking.note}</p></details>}
       <div className="my-session-next-step">
         {booking.displayStatus === 'pending' ? <p><strong>Waiting for tutor acceptance.</strong> You’ll find the response here once real bookings are connected. This demo request expires if it is still pending when the session starts.</p>
           : booking.displayStatus === 'confirmed' ? <><p><strong>Your place is confirmed in this example.</strong> Your lesson will take place inside StudyCircle. Video is not available in this preview yet.</p><button className="booking-primary" type="button" disabled>Enter classroom</button></>

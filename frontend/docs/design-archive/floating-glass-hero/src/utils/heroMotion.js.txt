@@ -1,0 +1,48 @@
+// Reflect the overshoot too, so a tile keeps travelling naturally after a wall
+// collision, even when one frame crosses several walls.
+export function reflectAxis(position, velocity, elapsed, minimum, maximum) {
+  const span = maximum - minimum
+  if (span <= 0) return { position: (minimum + maximum) / 2, velocity }
+  const period = span * 2
+  const distance = position - minimum + velocity * elapsed
+  const phase = ((distance % period) + period) % period
+  if (phase === 0) return { position: minimum, velocity: Math.abs(velocity) }
+  if (phase === span) return { position: maximum, velocity: -Math.abs(velocity) }
+  return phase < span
+    ? { position: minimum + phase, velocity }
+    : { position: minimum + period - phase, velocity: -velocity }
+}
+
+export function rotatedHalfExtents(width, height, angle) {
+  const radians = angle * Math.PI / 180
+  const cosine = Math.abs(Math.cos(radians))
+  const sine = Math.abs(Math.sin(radians))
+  return { x: (width * cosine + height * sine) / 2, y: (height * cosine + width * sine) / 2 }
+}
+
+export function floatingBodyBounds(body, width, height) {
+  const half = rotatedHalfExtents(body.width, body.height, body.angle)
+  const minX = Math.min(width / 2, half.x + 2)
+  const minY = Math.min(height / 2, half.y + 2)
+  return { minX, maxX: Math.max(minX, width - half.x - 2), minY, maxY: Math.max(minY, height - half.y - 2) }
+}
+
+// Mutable animation state stays outside React. Small, gradual heading changes
+// make paths drift; reflecting one axis keeps the other axis moving naturally.
+export function stepFloatingBody(body, width, height, elapsed) {
+  body.age += elapsed
+  body.angle = body.tilt + Math.sin(body.age * .24 + body.phase) * 4
+  const turn = Math.sin(body.age * .31 + body.phase) * .065 * elapsed
+  const cosine = Math.cos(turn)
+  const sine = Math.sin(turn)
+  const vx = body.vx * cosine - body.vy * sine
+  const vy = body.vx * sine + body.vy * cosine
+  const speedScale = Math.min(1, Math.max(.55, width / 1100))
+  const bounds = floatingBodyBounds(body, width, height)
+  const x = reflectAxis(Math.min(bounds.maxX, Math.max(bounds.minX, body.x)), vx * speedScale, elapsed, bounds.minX, bounds.maxX)
+  const y = reflectAxis(Math.min(bounds.maxY, Math.max(bounds.minY, body.y)), vy * speedScale, elapsed, bounds.minY, bounds.maxY)
+  body.x = x.position
+  body.y = y.position
+  body.vx = x.velocity / speedScale
+  body.vy = y.velocity / speedScale
+}

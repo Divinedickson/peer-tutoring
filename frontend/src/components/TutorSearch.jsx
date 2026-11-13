@@ -127,6 +127,7 @@ function TutorSearch({ value, onChange, onSelectSuggestion, inputRef, courses, t
           id={inputId}
           ref={inputRef}
           type="search"
+          enterKeyHint="search"
           role="combobox"
           value={value}
           onChange={(event) => {
@@ -160,7 +161,6 @@ function TutorSearch({ value, onChange, onSelectSuggestion, inputRef, courses, t
             <span aria-hidden="true">×</span>
           </button>
         )}
-        <button className="search-submit" type="submit" onFocus={closeSuggestions}>Search</button>
       </form>
       <span className="visually-hidden" id={instructionsId}>Results update as you type. Use the up and down arrow keys to explore suggestions, Enter to choose, and Escape to close.</span>
       <span className="visually-hidden" role="status">

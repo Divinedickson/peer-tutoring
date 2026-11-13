@@ -1,0 +1,105 @@
+import { useLayoutEffect, useRef } from 'react'
+import { floatingBodyBounds, stepFloatingBody } from '../utils/heroMotion.js'
+
+export default function useFloatingSubjects(fieldRef, subjects, reducedMotion) {
+  const reducedRef = useRef(reducedMotion)
+  const controlsRef = useRef(null)
+
+  useLayoutEffect(() => {
+    reducedRef.current = reducedMotion
+    controlsRef.current?.refresh()
+  }, [reducedMotion])
+
+  useLayoutEffect(() => {
+    const field = fieldRef.current
+    if (!field) return
+    const nodes = Array.from(field.children)
+    const bodies = subjects.map((subject, index) => {
+      const direction = subject.direction * Math.PI / 180
+      return { ...subject, width: 0, height: 0, angle: subject.tilt, age: 0, phase: index * 2.399963, vx: Math.cos(direction) * subject.speed, vy: Math.sin(direction) * subject.speed }
+    })
+    let size = { width: 0, height: 0 }
+    let hasSpace = false
+    let inView = true
+    let frame = null
+    let previousTime = null
+
+    function paint() {
+      bodies.forEach((body, index) => {
+        nodes[index].style.transform = `translate3d(${body.x - body.width / 2}px, ${body.y - body.height / 2}px, 0) rotate(${body.angle}deg)`
+      })
+    }
+
+    function canMove() {
+      return hasSpace && inView && !reducedRef.current && !document.hidden
+    }
+
+    function tick(time) {
+      frame = null
+      if (!canMove()) { refresh(); return }
+      const elapsed = previousTime === null ? 0 : Math.min(.05, Math.max(0, (time - previousTime) / 1000))
+      previousTime = time
+      if (elapsed > 0) {
+        bodies.forEach((body) => stepFloatingBody(body, size.width, size.height, elapsed))
+        paint()
+      }
+      frame = requestAnimationFrame(tick)
+    }
+
+    function refresh() {
+      const moving = canMove()
+      field.dataset.moving = String(moving)
+      if (moving && frame === null) {
+        previousTime = null
+        frame = requestAnimationFrame(tick)
+      } else if (!moving) {
+        if (frame !== null) cancelAnimationFrame(frame)
+        frame = null
+        previousTime = null
+      }
+    }
+
+    function measure() {
+      const width = field.clientWidth
+      const height = field.clientHeight
+      hasSpace = width > 0 && height > 0
+      if (!hasSpace) { refresh(); return }
+      bodies.forEach((body, index) => {
+        body.x = size.width ? body.x * width / size.width : subjects[index].x * width
+        body.y = size.height ? body.y * height / size.height : subjects[index].y * height
+        body.width = nodes[index].offsetWidth
+        body.height = nodes[index].offsetHeight
+        const bounds = floatingBodyBounds(body, width, height)
+        body.x = Math.min(bounds.maxX, Math.max(bounds.minX, body.x))
+        body.y = Math.min(bounds.maxY, Math.max(bounds.minY, body.y))
+        nodes[index].style.left = '0px'
+        nodes[index].style.top = '0px'
+      })
+      size = { width, height }
+      paint()
+      refresh()
+    }
+
+    controlsRef.current = { refresh }
+    measure()
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    resize?.observe(field)
+    if (!resize) window.addEventListener('resize', measure)
+    const visibility = typeof IntersectionObserver === 'function' ? new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting
+      refresh()
+    }) : null
+    visibility?.observe(field)
+    document.addEventListener('visibilitychange', refresh)
+
+    return () => {
+      controlsRef.current = null
+      if (frame !== null) cancelAnimationFrame(frame)
+      resize?.disconnect()
+      visibility?.disconnect()
+      window.removeEventListener('resize', measure)
+      document.removeEventListener('visibilitychange', refresh)
+      delete field.dataset.moving
+    }
+  }, [fieldRef, subjects])
+}

@@ -67,5 +67,5 @@
 .directory-course-card, .my-session-tutor, a.booking-primary, a.booking-secondary { text-decoration: none; }
 .mobile-menu-link { display: block; }
 .directory-course-card[aria-disabled='true'] { cursor: default; opacity: .7; }
-.missing-page { max-width: 720px; margin: 32px auto; padding: 32px; border: 1px solid var(--color-border); border-radius: 18px; background: #fff; }
+.missing-page { max-width: 720px; margin: 32px auto; padding: 32px; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: #fff; }
 .missing-page-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }

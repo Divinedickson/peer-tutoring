@@ -2,10 +2,28 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="referrer" content="no-referrer" />
     <link rel="icon" type="image/svg+xml" href="/studycircle.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Find free peer tutoring for college subjects and practical skills with StudyCircle." />
     <meta name="theme-color" content="#514bcb" />
+    <script>
+      (() => {
+        let preference = 'system'
+        try {
+          const saved = localStorage.getItem('studycircle.theme-preference.v1')
+          if (saved === 'light' || saved === 'dark') preference = saved
+        } catch { /* Use the device preference when storage is unavailable. */ }
+        let systemDark = false
+        try { systemDark = matchMedia('(prefers-color-scheme: dark)').matches } catch { /* Light fallback. */ }
+        const theme = preference === 'system' ? (systemDark ? 'dark' : 'light') : preference
+        const root = document.documentElement
+        root.dataset.theme = theme
+        root.style.colorScheme = theme
+        root.style.backgroundColor = theme === 'dark' ? '#0f1420' : '#f6f7fb'
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', theme === 'dark' ? '#171f2e' : '#514bcb')
+      })()
+    </script>
     <title>StudyCircle | Free Peer Tutoring</title>
   </head>
   <body>

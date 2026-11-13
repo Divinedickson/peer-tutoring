@@ -1,5 +1,6 @@
 import { filterLabels, filterOptions } from '../data/filterOptions.js'
 import { hasSubjectApproval, hasTutorReviews } from './tutorTrust.js'
+import { getSchoolName, matchesLearnerSchool } from './schoolSelection.js'
 
 export const defaultTutorFilters = {
   availability: '', date: '', timeOfDay: '', format: '', level: '',
@@ -53,8 +54,7 @@ export function filterTutors(tutors, filters, context) {
     if (filters.level && !tutor.levels?.includes(filters.level)) continue
     if (filters.language && !tutor.languages?.includes(filters.language)) continue
     if (filters.year && tutor.academicYear !== filters.year) continue
-    if (filters.school === 'my-school'
-      && (!context.learnerSchoolId || tutor.universityId !== context.learnerSchoolId)) continue
+    if (filters.school === 'my-school' && !matchesLearnerSchool(tutor, context)) continue
     if (filters.minRating && !(hasTutorReviews(tutor) && tutor.rating >= Number(filters.minRating))) continue
 
     // All scheduling criteria must be satisfied by the same bookable session.
@@ -86,7 +86,7 @@ export function formatTutorSessions(tutors, { timeZone, now = new Date() }) {
   }))
 }
 
-export function getFilterChips(filters, { universities, learnerSchoolId }) {
+export function getFilterChips(filters, { universities, learnerSchoolId, learnerSchoolName }) {
   return Object.entries(filterLabels).flatMap(([key, label]) => {
     const value = filters[key]
     if (!value) return []
@@ -96,7 +96,7 @@ export function getFilterChips(filters, { universities, learnerSchoolId }) {
         timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric',
       }).format(new Date(`${filters.date}T12:00:00Z`))
     }
-    if (key === 'school') description = universities.find((school) => school.id === learnerSchoolId)?.name || 'My school'
+    if (key === 'school') description = getSchoolName(learnerSchoolId, learnerSchoolName, universities) || 'My school'
     return [{ key, label: `${label}: ${description}` }]
   })
 }

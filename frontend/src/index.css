@@ -1,7 +1,7 @@
 :root {
   font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  color: #1c2940;
-  background: #f6f7fb;
+  color: var(--color-text);
+  background: var(--color-background);
   color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -15,6 +15,14 @@
   --color-brand: #514bcb;
   --color-brand-soft: #eeedff;
   --color-border: #e1e6ef;
+
+  /* Shape roles: square structure, compact controls, softer cards and overlays. */
+  --radius-none: 0px;
+  --radius-detail: 2px;
+  --radius-control: 4px;
+  --radius-card: 8px;
+  --radius-overlay: 12px;
+  --radius-circle: 50%;
 }
 
 * {

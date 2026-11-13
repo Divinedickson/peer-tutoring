@@ -83,3 +83,13 @@ test('recovery for an exact tutor never substitutes a different tutor', () => {
   assert.equal(options.length, 1)
   assert.equal(options[0].count, 1)
 })
+
+test('school recovery removes only the custom-school filter and retains the selected course and other preferences', () => {
+  const profiles = [tutor('first'), tutor('second'), tutor('advanced', { levels: ['advanced'] })]
+  const custom = { ...context, learnerSchoolId: 'other', learnerSchoolName: 'Unlisted College' }
+  const options = getTutorRecoveryOptions(profiles, filters({ school: 'my-school', level: 'beginner' }), { context: custom, coursesById, criteria: { courseId: 'python' }, universities })
+  assert.equal(options.length, 1)
+  assert.equal(options[0].key, 'school')
+  assert.equal(options[0].count, 2)
+  assert.equal(options[0].removedLabel, 'School: Unlisted College')
+})

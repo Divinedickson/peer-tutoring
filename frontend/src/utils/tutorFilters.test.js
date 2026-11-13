@@ -96,3 +96,21 @@ test('a chosen date is one removable filter and school chips show the actual aff
   assert.match(chips[0].label, /Nov 5, 2026/)
   assert.equal(chips[1].label, 'School: Example University')
 })
+
+
+test('an unlisted school cannot match independent tutors or unrelated schools via a missing ID', () => {
+  const profiles = [tutor({ universityId: 'wpu' }), tutor({ id: 'independent', universityId: null }), tutor({ id: 'missing-school', universityId: undefined })]
+  const custom = { ...context, learnerSchoolId: 'other', learnerSchoolName: 'Example Community College' }
+  assert.equal(filterTutors(profiles, filters({ school: 'my-school' }), custom).length, 0)
+  assert.equal(filterTutors(profiles, filters({ school: 'my-school' }), { ...custom, learnerSchoolName: ' ' }).length, 0)
+  assert.equal(filterTutors(profiles, filters(), custom).length, 3)
+  const chips = getFilterChips(filters({ school: 'my-school' }), { universities: [], learnerSchoolId: 'other', learnerSchoolName: 'Example Community College' })
+  assert.equal(chips[0].label, 'School: Example Community College')
+})
+
+test('a typed catalog name requires an exact school match, with case and whitespace normalized', () => {
+  const profiles = [tutor({ universityId: 'wpu' }), tutor({ id: 'rutgers', universityId: 'rutgers' })]
+  const custom = { ...context, learnerSchoolId: 'other', learnerSchoolName: ' william   paterson university ' }
+  assert.deepEqual(filterTutors(profiles, filters({ school: 'my-school' }), custom).map((item) => item.id), ['tutor-a'])
+  assert.equal(filterTutors(profiles, filters({ school: 'my-school' }), { ...custom, learnerSchoolName: 'William Paterson' }).length, 0)
+})

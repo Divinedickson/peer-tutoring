@@ -47,3 +47,28 @@ test('booking errors distinguish approval, unavailable times, and duplicate requ
   assert.equal(getSessionRequestIssue(tutor, { ...session, startsAt: '2020-01-01T15:00:00Z' }, []).code, 'unavailable')
   assert.equal(getSessionRequestIssue(tutor, session, [{ tutorId: tutor.id, session, status: 'pending' }]).code, 'duplicate')
 })
+
+test('topic choices and extra details persist together without leaking across booking drafts', () => {
+  const storage = store()
+  const pythonTutor = { ...tutor, courseId: 'python' }
+  const topicSelection = { topicIds: ['functions', 'ospf'], otherTopicEnabled: true, otherTopic: 'Reading CSV files' }
+  saveBookingDraft('topics-entry', { ...saved, topicSelection }, storage)
+  const restored = loadBookingDraft('topics-entry', pythonTutor, 'profile', [], storage)
+  assert.deepEqual(restored.topicSelection, { ...topicSelection, topicIds: ['functions'] })
+  assert.equal(restored.note, saved.note)
+  assert.deepEqual(loadBookingDraft('other-entry', pythonTutor, 'profile', [], storage).topicSelection.topicIds, [])
+  assert.deepEqual(loadBookingDraft('topics-entry', { ...pythonTutor, id: 'different-tutor' }, 'profile', [], storage).topicSelection.topicIds, [])
+})
+
+test('an unavailable saved time retains topic choices while an older draft defaults to no topics', () => {
+  const storage = store()
+  const pythonTutor = { ...tutor, courseId: 'python' }
+  const topicSelection = { topicIds: ['debugging'], otherTopicEnabled: false, otherTopic: '' }
+  saveBookingDraft('stale-topic-entry', { ...saved, topicSelection, selectedStartsAt: '2020-01-01T15:00:00Z' }, storage)
+  const restored = loadBookingDraft('stale-topic-entry', pythonTutor, 'profile', [], storage)
+  assert.equal(restored.section, 'sessions')
+  assert.deepEqual(restored.topicSelection, topicSelection)
+  assert.equal(restored.note, saved.note)
+  saveBookingDraft('legacy-entry', saved, storage)
+  assert.deepEqual(loadBookingDraft('legacy-entry', pythonTutor, 'profile', [], storage).topicSelection, { topicIds: [], otherTopicEnabled: false, otherTopic: '' })
+})

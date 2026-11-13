@@ -27,6 +27,7 @@ export default function useAppNavigation() {
   const [snapshot, setSnapshot] = useState(readSnapshot)
   const currentRef = useRef(snapshot)
   const saveTimerRef = useRef(null)
+  const returningFromSignInRef = useRef(null)
 
   function capture() {
     const current = currentRef.current
@@ -43,6 +44,7 @@ export default function useAppNavigation() {
     window.history.scrollRestoration = 'manual'
     persist(currentRef.current)
     function handlePop() {
+      returningFromSignInRef.current = null
       capture()
       const next = readSnapshot()
       currentRef.current = next
@@ -78,26 +80,44 @@ export default function useAppNavigation() {
       const target = restored || (snapshot.intent === 'results' ? document.querySelector('#tutor-results-title')
         : snapshot.ui.activePage === 'browse' ? document.querySelector('#page-title')
           : snapshot.ui.activePage === 'sessions' ? document.querySelector('#my-sessions-title')
-            : snapshot.ui.activePage === 'teach' || snapshot.ui.activePage === 'not-found' ? document.querySelector('#page-title') : null)
+            : ['teach', 'signin', 'register', 'verify', 'student', 'not-found'].includes(snapshot.ui.activePage) ? document.querySelector('#page-title') : null)
       target?.focus({ preventScroll: true })
       if (snapshot.intent === 'results') target?.scrollIntoView({ block: 'start' })
     })
     return () => cancelAnimationFrame(frame)
   }, [snapshot])
 
-  function update(patch, { push = false, intent = 'preserve', profile = false } = {}) {
+  function update(patch, { push = false, intent = 'preserve', profile = false, signIn = false } = {}) {
     const previous = capture()
     const ui = normalizeNavigation({ ...previous.ui, ...(typeof patch === 'function' ? patch(previous.ui) : patch) })
     const next = {
       ...previous, ui, url: navigationHref(ui), intent,
       id: push ? createNavigationId() : previous.id,
       parentId: profile && push ? previous.id : push ? '' : previous.parentId,
+      authReturn: signIn ? { id: previous.id, url: previous.url } : push ? null : previous.authReturn || null,
       scroll: intent === 'top' || intent === 'results' ? { x: 0, y: 0 } : previous.scroll,
       panelScroll: profile && push ? 0 : previous.panelScroll,
     }
     persist(next, push ? 'pushState' : 'replaceState')
     currentRef.current = next
     setSnapshot(next)
+  }
+
+  function beginAccountAccess(page = 'signin') {
+    const previous = currentRef.current
+    if (previous.ui.activePage === page) return
+    const switching = ['signin', 'register', 'verify'].includes(previous.ui.activePage)
+    update({ activePage: page, profileId: '', signInReturnTo: switching ? previous.ui.signInReturnTo : previous.url }, { push: !switching, intent: 'top', signIn: !switching })
+  }
+
+  function beginSignIn() { beginAccountAccess('signin') }
+
+  function completeSignIn() {
+    const current = currentRef.current
+    if (current.ui.activePage !== 'signin' || returningFromSignInRef.current === current.id) return
+    returningFromSignInRef.current = current.id
+    if (current.authReturn?.id && current.authReturn.url === current.ui.signInReturnTo) window.history.back()
+    else update(parseNavigation(current.ui.signInReturnTo), { intent: 'restore' })
   }
 
   function closeProfile() {
@@ -116,5 +136,5 @@ export default function useAppNavigation() {
     saveTimerRef.current = window.setTimeout(capture, 120)
   }
 
-  return { state: snapshot.ui, entryId: snapshot.id, panelScroll: snapshot.panelScroll, update, closeProfile, rememberPanelScroll }
+  return { state: snapshot.ui, entryId: snapshot.id, panelScroll: snapshot.panelScroll, update, beginSignIn, beginAccountAccess, completeSignIn, closeProfile, rememberPanelScroll }
 }

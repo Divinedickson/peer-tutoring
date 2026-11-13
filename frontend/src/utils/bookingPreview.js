@@ -1,4 +1,5 @@
 import { hasSubjectApproval, subjectApprovalRequiredMessage } from './tutorTrust.js'
+import { createLearningFocus, normalizeSavedLearningFocus } from './bookingTopics.js'
 
 const storageKey = 'studycircle.booking-preview.v1'
 const statuses = new Set(['pending', 'confirmed', 'declined', 'cancelled', 'expired', 'completed'])
@@ -34,13 +35,14 @@ export function getSessionRequestIssue(tutor, session, bookings, now = new Date(
 export function validateSessionRequest(tutor, session, bookings, now = new Date()) {
   return getSessionRequestIssue(tutor, session, bookings, now)?.message || ''
 }
-export function createPreviewRequest(tutor, session, note, { now = new Date(), id } = {}) {
+export function createPreviewRequest(tutor, session, note, { now = new Date(), id, learningFocus } = {}) {
   return {
     id: id || globalThis.crypto?.randomUUID?.() || `preview-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     tutorId: tutor.id,
     courseId: tutor.courseId,
     session: { id: session.id, startsAt: session.startsAt, duration: session.duration, format: session.format },
     note: note.trim().slice(0, 500),
+    learningFocus: createLearningFocus(tutor, learningFocus),
     status: 'pending',
     createdAt: now.toISOString(),
   }
@@ -58,7 +60,8 @@ function isPreviewRequest(value) {
 export function loadPreviewRequests(storage) {
   try {
     const records = JSON.parse((storage || window.localStorage).getItem(storageKey) || '[]')
-    return Array.isArray(records) ? records.filter(isPreviewRequest) : []
+    return Array.isArray(records) ? records.filter(isPreviewRequest).map((record) => Object.hasOwn(record, 'learningFocus')
+      ? { ...record, learningFocus: normalizeSavedLearningFocus(record.learningFocus) } : record) : []
   } catch {
     return []
   }
