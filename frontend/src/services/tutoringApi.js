@@ -1,0 +1,172 @@
+import { authClient } from './authClient.js'
+
+export class TutoringApiError extends Error {
+  constructor(code, message, fields = {}) {
+    super(message)
+    this.code = code
+    this.fields = fields
+  }
+}
+
+const inputFields = ['course', 'topic', 'description', 'start_at', 'end_at', 'meeting_url', 'session_type', 'session', 'reason']
+const messageOf = (value) => (Array.isArray(value) ? value : [value])
+  .filter((item) => typeof item === 'string').join(' ').slice(0, 600)
+
+export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), auth = authClient, timeoutMs = 12000 } = {}) {
+  async function request(path, userId, { body, signal } = {}) {
+    const booking = path === 'bookings'
+    const uncertain = path.endsWith('/cancel')
+      ? 'Could not confirm the cancellation. Refresh your history to check its current status before retrying. The request will not be sent again automatically.'
+      : booking
+      ? 'Could not confirm whether your booking was saved. Check with Django before retrying; the request will not be sent again automatically.'
+      : 'Could not confirm whether the session was saved. Your values are retained. Check with Django before retrying to avoid a duplicate.'
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    const checkAccount = () => {
+      if (signal?.aborted) throw new TutoringApiError('aborted', 'Request cancelled.')
+      if (auth.getSnapshot().user?.id !== userId) throw new TutoringApiError('signin', 'Your account changed. Please sign in and try again.')
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    const timer = setTimeout(abort, timeoutMs)
+    try {
+      checkAccount()
+      const token = await auth.getAccessToken()
+      // Refresh can restore a different account after another tab signs in.
+      checkAccount()
+      if (controller.signal.aborted) throw new TutoringApiError('unavailable', 'The request timed out. Please try again.')
+      const response = await fetchImpl(`/api/tutoring/${path}/`, {
+        method: body === undefined ? 'GET' : 'POST', mode: 'same-origin', credentials: 'same-origin',
+        cache: 'no-store', redirect: 'error', signal: controller.signal,
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+      checkAccount()
+      if (response.status === 401) throw new TutoringApiError('signin', 'Your sign-in has expired. Please sign in again.')
+      let data
+      try { data = await response.json() } catch { throw new TutoringApiError('unavailable', body === undefined ? 'The tutoring service returned an unexpected response.' : uncertain) }
+      checkAccount()
+      if (!response.ok) {
+        if ([400, 403, 404].includes(response.status)) {
+          const fields = Object.fromEntries(inputFields.flatMap((key) => {
+            const message = messageOf(data?.[key])
+            return message ? [[key, message]] : []
+          }))
+          throw new TutoringApiError(response.status === 403 ? 'permission' : response.status === 404 ? 'notfound' : 'validation',
+            messageOf(data?.detail) || messageOf(data?.non_field_errors) || 'Check the highlighted fields and your current tutoring eligibility.', fields)
+        }
+        throw new TutoringApiError('unavailable', body === undefined ? 'The tutoring service is unavailable. Please try again later.' : uncertain)
+      }
+      return data
+    } catch (error) {
+      if (signal?.aborted) throw new TutoringApiError('aborted', 'Request cancelled.')
+      if (error instanceof TutoringApiError) throw error
+      if (error.code === 'expired') throw new TutoringApiError('signin', 'Your sign-in has expired. Please sign in again.')
+      throw new TutoringApiError('unavailable', body === undefined
+        ? 'Could not load tutoring data. Please try again.'
+        : uncertain)
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
+    }
+  }
+  return {
+    cancelBooking: async (userId, bookingId, signal) => {
+      if (!Number.isSafeInteger(bookingId) || bookingId <= 0) throw new TutoringApiError('validation', 'Choose a valid booking.')
+      const data = await request(`bookings/${bookingId}/cancel`, userId, { body: {}, signal })
+      if (data?.id !== bookingId || data.status !== 'cancelled') {
+        throw new TutoringApiError('contract', 'Could not confirm the cancelled booking. Refresh your history before retrying.')
+      }
+      return { id: data.id, status: data.status }
+    },
+    cancelSession: async (userId, sessionId, reason, signal) => {
+      if (!Number.isSafeInteger(sessionId) || sessionId <= 0) throw new TutoringApiError('validation', 'Choose a valid session.')
+      if (typeof reason !== 'string' || !reason.trim()) throw new TutoringApiError('validation', 'Enter a reason for cancelling the session.', { reason: 'A nonblank reason is required.' })
+      const data = await request(`sessions/${sessionId}/cancel`, userId, { body: { reason: reason.trim() }, signal })
+      if (data?.id !== sessionId || data.status !== 'cancelled') {
+        throw new TutoringApiError('contract', 'Could not confirm the cancelled session. Refresh your history before retrying.')
+      }
+      return { id: data.id, status: data.status }
+    },
+    mySessions: async (userId, signal) => {
+      const data = await request('sessions/mine', userId, { signal })
+      if (!Array.isArray(data) || data.some((session) => !Number.isSafeInteger(session?.id) || session.id <= 0
+          || !['scheduled', 'expired', 'cancelled'].includes(session.status)
+          || !['one_on_one', 'group'].includes(session.session_type)
+          || !['course_code', 'course_title', 'topic'].every((key) => typeof session[key] === 'string')
+          || !['start_at', 'end_at'].every((key) => typeof session[key] === 'string'
+            && /(?:Z|[+-]\d{2}:\d{2})$/.test(session[key]) && Number.isFinite(Date.parse(session[key]))))) {
+        throw new TutoringApiError('contract', 'Could not read your tutoring sessions. Please refresh your sessions.')
+      }
+      // Owner history includes past, expired and cancelled records. The status
+      // is authoritative; do not apply browsing filters or derive expiry here.
+      return data.map(({ id, course_code, course_title, topic, session_type, start_at, end_at, status }) =>
+        ({ id, course_code, course_title, topic, session_type, start_at, end_at, status }))
+    },
+    myBookings: async (userId, signal) => {
+      const data = await request('bookings/mine', userId, { signal })
+      if (!Array.isArray(data) || data.some((booking) => !Number.isSafeInteger(booking?.id) || booking.id <= 0
+          || !Number.isSafeInteger(booking.session) || booking.session <= 0
+          || !['confirmed', 'cancelled'].includes(booking.status)
+          || !['scheduled', 'cancelled'].includes(booking.session_status)
+          || !['one_on_one', 'group'].includes(booking.session_type)
+          || !['course_code', 'course_title', 'topic', 'tutor_name'].every((key) => typeof booking[key] === 'string')
+          || !['start_at', 'end_at'].every((key) => typeof booking[key] === 'string'
+            && /(?:Z|[+-]\d{2}:\d{2})$/.test(booking[key]) && Number.isFinite(Date.parse(booking[key]))))) {
+        throw new TutoringApiError('contract', 'Could not read your booking history. Please refresh your bookings.')
+      }
+      // Preserve all history and server statuses. Never infer meeting access
+      // from time/preview data; only use the URL supplied in this GET.
+      // Fail closed if a cancelled record unexpectedly includes a stale URL.
+      return data.map(({ id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, meeting_url }) => {
+        const booking = { id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at }
+        if (status === 'confirmed' && session_status === 'scheduled' && typeof meeting_url === 'string') {
+          try {
+            const url = new URL(meeting_url)
+            if (url.protocol === 'https:' && !url.username && !url.password) booking.meeting_url = meeting_url
+          } catch { /* An invalid link must never become an executable href. */ }
+        }
+        return booking
+      })
+    },
+    sessions: async (userId, signal) => {
+      const data = await request('sessions', userId, { signal })
+      if (!Array.isArray(data) || data.some((session) => !Number.isSafeInteger(session?.id) || session.id <= 0
+          || !['one_on_one', 'group'].includes(session.session_type)
+          || !['course_code', 'course_title', 'topic', 'tutor_name', 'university_name'].every((key) => typeof session[key] === 'string')
+          || !['start_at', 'end_at'].every((key) => typeof session[key] === 'string'
+            && /(?:Z|[+-]\d{2}:\d{2})$/.test(session[key]) && Number.isFinite(Date.parse(session[key]))))) {
+        throw new TutoringApiError('contract', 'Could not read the available sessions. Please refresh availability.')
+      }
+      // Keep live cards limited to public server fields. Capacity is not a
+      // remaining-seat count; availability/cutoffs are decided by Django.
+      return data.map(({ id, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type }) =>
+        ({ id, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type }))
+    },
+    bookSession: async (userId, sessionId, signal) => {
+      if (!Number.isSafeInteger(sessionId) || sessionId <= 0) throw new TutoringApiError('validation', 'Choose a valid session.')
+      const data = await request('bookings', userId, { body: { session: sessionId }, signal })
+      if (!Number.isSafeInteger(data?.id) || data.id <= 0 || data.session !== sessionId || data.status !== 'confirmed') {
+        throw new TutoringApiError('contract', 'Could not confirm the saved booking. Check with Django before submitting again.')
+      }
+      // Booking history/meeting access are read separately from bookings/mine.
+      return { id: data.id, session: data.session, status: data.status }
+    },
+    approvedCourses: async (userId, signal) => {
+      const [applications, courses] = await Promise.all([
+        request('applications', userId, { signal }), request('courses', userId, { signal }),
+      ])
+      if (!Array.isArray(applications) || !Array.isArray(courses)) throw new TutoringApiError('contract', 'Could not read your approved courses.')
+      const approved = new Set(applications.filter((item) => item.status === 'approved').map((item) => item.course))
+      return courses.filter((course) => Number.isSafeInteger(course.id) && course.id > 0 && approved.has(course.id))
+    },
+    createSession: async (userId, payload, signal) => {
+      const data = await request('sessions', userId, { body: payload, signal })
+      if (!Number.isSafeInteger(data?.id) || data.id <= 0 || data.status !== 'scheduled') {
+        throw new TutoringApiError('contract', 'Could not confirm the saved session. Check with Django before submitting again.')
+      }
+      return data
+    },
+  }
+}
+
+export const tutoringApi = createTutoringApi()

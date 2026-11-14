@@ -1,0 +1,62 @@
+// Shared account-scoped orchestration for the two live history screens.
+// Only a confirmed POST triggers the reload; displayed statuses never change
+// optimistically. No cancelled/expired records are filtered out of history.
+export function createCancellableHistory({ userId, recordsKey, read, cancel, cancellationError }) {
+  const initial = () => ({ phase: 'loading', [recordsKey]: [], error: null,
+    pendingCancellation: null, lastCancellation: null })
+  let snapshot = initial()
+  let active = false, loading = null, submitting = null
+  const listeners = new Set()
+  function update(patch) {
+    snapshot = { ...snapshot, ...patch }
+    listeners.forEach((listener) => listener())
+  }
+  async function load() {
+    loading?.abort()
+    const controller = new AbortController()
+    loading = controller
+    update({ phase: 'loading', [recordsKey]: [], error: null })
+    try {
+      const records = await read(userId, controller.signal)
+      if (active && !controller.signal.aborted) update({ phase: 'ready', [recordsKey]: records })
+    } catch (error) {
+      if (active && !controller.signal.aborted) update({ phase: 'error', [recordsKey]: [], error })
+    }
+  }
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
+    start: () => { active = true; return load() },
+    refresh: () => active && snapshot.pendingCancellation === null ? load() : Promise.resolve(),
+    stop: () => {
+      active = false
+      loading?.abort()
+      submitting?.abort()
+      update(initial())
+    },
+    cancel: async (id, reason) => {
+      if (!active || snapshot.phase !== 'ready' || snapshot.pendingCancellation !== null) return false
+      const record = snapshot[recordsKey].find((item) => item.id === id)
+      if (!record) return false
+      const invalid = cancellationError(record, reason)
+      if (invalid) { update({ error: invalid }); return false }
+      const controller = new AbortController()
+      submitting = controller
+      // Synchronous guard also blocks clicks before React rerenders.
+      update({ pendingCancellation: id, error: null, lastCancellation: null })
+      try {
+        const result = await cancel(userId, id, reason, controller.signal)
+        if (!active || controller.signal.aborted) return false
+        update({ lastCancellation: result })
+        // Clear stale links while loading. A failed GET cannot undo success.
+        await load()
+        return true
+      } catch (error) {
+        if (active && !controller.signal.aborted) update({ error })
+        return false
+      } finally {
+        if (active && !controller.signal.aborted) update({ pendingCancellation: null })
+      }
+    },
+  }
+}

@@ -1,0 +1,12 @@
+.live-session-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
+.live-session-toolbar p { color: var(--color-text-muted); line-height: 1.6; }
+.live-session-toolbar button { flex-shrink: 0; }
+.live-session-feedback > * { margin-bottom: 20px; }
+.live-session-list { display: grid; gap: 20px; }
+.live-session-card h2 { margin: 12px 0; overflow-wrap: anywhere; }
+.live-session-card > p { overflow-wrap: anywhere; }
+.live-session-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 24px 0; }
+.live-session-card dt { color: var(--color-text-muted); font-size: .8125rem; margin-bottom: 6px; }
+.live-session-card dd { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.available-sessions button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 560px) { .live-session-toolbar { align-items: stretch; flex-direction: column; } .live-session-card dl { grid-template-columns: minmax(0, 1fr); } }

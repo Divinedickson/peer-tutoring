@@ -3,6 +3,10 @@
   border-bottom: 1px solid var(--color-border);
 }
 
+/* Keep this account action available in the menu on desktop and mobile. */
+.mobile-menu-panel .account-menu-section .account-menu-bookings,
+.mobile-menu-panel .account-menu-section .account-menu-sessions { display: block; }
+
 .header-inner {
   width: min(100%, 1680px);
   margin-inline: auto;

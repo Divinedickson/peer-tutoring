@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import Header from './components/Header.jsx'
 import SignIn from './components/SignIn.jsx'
 import CreateAccount from './components/CreateAccount.jsx'
+import CreateSession from './components/CreateSession.jsx'
+import AvailableSessions from './components/AvailableSessions.jsx'
+import MyBookings from './components/MyBookings.jsx'
+import TutorSessions from './components/TutorSessions.jsx'
 import VerifyStudentEmail from './components/VerifyStudentEmail.jsx'
 import StudentStatus from './components/StudentStatus.jsx'
 import useStudentProfile from './hooks/useStudentProfile.js'
@@ -101,7 +105,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    const title = missingPage ? 'Page unavailable' : openedTutor ? `${openedTutor.name} · ${coursesById[openedTutor.courseId].name}`
+    const title = missingPage ? 'Page unavailable' : activePage === 'mySessions' ? 'My Sessions' : activePage === 'myBookings' ? 'My Bookings' : activePage === 'availableSessions' ? 'Available sessions' : activePage === 'createSession' ? 'Create session' : openedTutor ? `${openedTutor.name} · ${coursesById[openedTutor.courseId].name}`
       : activePage === 'register' ? 'Create account' : activePage === 'verify' ? 'Verify school email' : activePage === 'student' ? 'Student school details' : activePage === 'signin' ? 'Sign in' : activePage === 'browse' ? 'Browse courses' : activePage === 'sessions' ? 'My sessions' : activePage === 'teach' ? 'Become a tutor' : 'Find a tutor'
     document.title = `${title} | StudyCircle`
   }, [activePage, openedTutor?.id, missingPage])
@@ -238,6 +242,14 @@ function App() {
           <CreateAccount signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} headingRef={signInHeadingRef} />
         ) : activePage === 'verify' ? (
           <VerifyStudentEmail signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} onVerified={studentProfile.refresh} />
+        ) : activePage === 'createSession' ? (
+          <CreateSession key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} />
+        ) : activePage === 'availableSessions' ? (
+          <AvailableSessions key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} myBookingsHref={hrefForPage('myBookings')} onMyBookings={() => navigatePage('myBookings')} />
+        ) : activePage === 'myBookings' ? (
+          <MyBookings key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} />
+        ) : activePage === 'mySessions' ? (
+          <TutorSessions key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} />
         ) : activePage === 'student' || activePage === 'register' ? (
           <StudentStatus user={auth.user} profile={studentProfile} hrefForPage={hrefForPage} onNavigate={navigatePage} />
         ) : activePage === 'tutors' ? (
