@@ -22,12 +22,14 @@ export function createStudentApi({ fetchImpl = (...args) => fetch(...args), getA
       let data
       try { data = await response.json() } catch { throw new StudentApiError('unavailable', 'This account service is not available right now. Please try again later.') }
       if (!response.ok) {
+        if (response.status === 503 && path === '/api/accounts/student-register/' && data?.code === 'signup_pending') throw new StudentApiError('pending', 'Your signup was saved, but its result is not ready. Wait briefly and retry this form without changing your details, or request a new verification link.')
         if (response.status === 404 && authenticated) throw new StudentApiError('missing', 'No student school is saved on this account yet.')
         if (response.status === 429) throw new StudentApiError('limited', 'Please wait before trying again.', {}, Math.min(3600, Math.max(1, Number(response.headers.get('Retry-After')) || 60)))
         if (response.status === 401) throw new StudentApiError('signin', 'Please sign in again to check your student account.')
         if (response.status === 400) {
           const allowed = ['first_name', 'last_name', 'email', 'password', 'password_confirm', 'university', 'current_student_confirmed', 'age_18_or_older_confirmed', 'student_year', 'name', 'country']
           const fields = Object.fromEntries(allowed.flatMap((key) => { const message = Array.isArray(data?.[key]) ? data[key][0] : data?.[key]; return typeof message === 'string' ? [[key, message.slice(0, 250)]] : [] }))
+          if (path === '/api/accounts/student-register/' && Array.isArray(data?.non_field_errors) && typeof data.non_field_errors[0] === 'string') throw new StudentApiError('validation', data.non_field_errors[0].slice(0, 250), fields)
           throw new StudentApiError(path.includes('verify-student-email') ? 'verification' : 'validation', path.includes('verify-student-email') ? 'This verification link is invalid, expired, or already used. Request a new link, or sign in if you already verified.' : path.includes('school-requests') ? 'Check your school request details.' : 'Check your details. If you already have an account, sign in or request a new verification link.', fields)
         }
         throw new StudentApiError('unavailable', 'This account service is not available right now. Please try again later.')
@@ -40,7 +42,12 @@ export function createStudentApi({ fetchImpl = (...args) => fetch(...args), getA
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort) }
   }
   return {
-    schools: async (signal) => normalizeSchools(await request('/api/universities/', { signal })),
+    schools: async (signal) => {
+      const data = await request('/api/universities/', { signal })
+      if (signal?.aborted) throw new StudentApiError('aborted', 'Request cancelled.')
+      try { return normalizeSchools(data) }
+      catch { throw new StudentApiError('contract', 'The approved school directory could not be read. Please try again.') }
+    },
     requestSchool: async (payload, options) => {
       const data = await request('/api/universities/school-requests/', { ...options, body: payload })
       if (data?.received !== true) throw new StudentApiError('contract', 'We couldn’t confirm your school request. Please try again later.')

@@ -6,18 +6,19 @@ Update this list whenever frontend behavior introduces or changes an API require
 
 ## Current integration status
 
-**Core online booking flow: browser-verified against local Django with existing verified test accounts.** User-confirmed checks cover approved tutor session creation, student browsing and booking, My Sessions/My Bookings history reload (including browser refresh), student booking cancellation, and tutor session cancellation with cancellation of the student's rebooking. Signup, school-directory integration, and new-account onboarding remain separate work described below.
+**Core online booking flow: browser-verified against local Django with existing verified test accounts.** User-confirmed checks cover approved tutor session creation, student browsing and booking, My Sessions/My Bookings history reload (including browser refresh), student booking cancellation, and tutor session cancellation with cancellation of the student's rebooking. Approved school-directory integration and browser selection are also user-verified. Student signup and combined verification are now implemented below, with their own live browser checks pending.
 
 | Area | Frontend | Backend / integration status |
 | --- | --- | --- |
 | Sign in / restore / sign out | Implemented against existing accounts API; CSRF, HttpOnly refresh cookie, memory-only access token | Browser sign-in and restoration after refresh are user-verified against local Django. Browser sign-out remains unverified here. |
 | Student signup | Details → review → check-email screens | **Blocked on new contracts below.** Legacy `/api/accounts/register/` does not save university or year. |
-| School directory | Search by name/abbreviation with country/state in a 10,254-school development preview; at most eight suggestions | Missing approved directory API. Hipo preview entries have no verification authority. |
+| School directory | Signup searches the complete approved Django directory by name/abbreviation, retaining real IDs; at most eight suggestions | Public GET `/api/universities/` implemented and tested. Loading, empty, error/retry states; no signup preview fallback. Directory and browser school selection are user-verified. |
 | Missing-school request | Separate request path in signup; no account or approval inferred | Missing request API and moderation process below. |
-| Combined student email verification | Browser link, explicit confirmation, success/error/resend screens | Missing combined verification and resend routes. Existing account and membership verification are separate. |
-| Student school details | Server-read, account-bound; no school editing in filters or tutor form | Existing GET membership needs the directory for names/domains. Optional year/name additions below. |
-| Tutor application | Local preview, account name/school/year reused | Existing application payload differs from preview. No application is submitted. |
-| Preview discovery / requests | Search, filters, cards, topic choices, pending requests, session previews | Sample data / browser storage remains at the legacy `/sessions` preview route. Signed-in My Sessions now opens live tutor history. |
+| Combined student email verification | Browser link, explicit confirmation, success/error/resend screens | Dedicated combined verification and resend routes implemented and tested for signup-created accounts/memberships. Console email backend; live signup/verification checks remain pending. Existing separate verification routes remain intact. |
+| Student school details | Server-read, account-bound; no school editing in filters or tutor form | Existing GET membership can now join the approved directory for names/domains through the existing profile hook. Optional student year is now saved during signup and returned by membership GET. The profile display still needs a live browser check. |
+| Tutor application | Live course application at `/become-a-tutor`, with grade and supporting explanation; server review status reloads | User verified that a newly verified student applied for TEST101 in React, received approval in Django Admin, and could create a session in React after approval. |
+| Find a Tutor | Authenticated Django availability grouped by numeric tutor ID; real courses, local session times and booking actions | Browser-verified against Django: a fresh TEST101 session appeared after refresh, the student booked it, the filled one-on-one session disappeared from availability, and the confirmed booking appeared in My Bookings. The 18 sample profiles are gone. |
+| Remaining previews | Browse courses and legacy session requests | Sample data remains in Browse courses and the legacy `/sessions` preview route. These do not populate Find a Tutor. Signed-in My Sessions opens live tutor history. |
 | Tutor session creation | Signed-in Create session page at `/create-session`, using real approved course IDs and authenticated Django requests | User verified creation in React: the new TEST101 session appeared in Django Admin. |
 | Student browsing / booking | Signed-in Available sessions at `/available-sessions`; real session GET and immediate-confirmation booking POST | User verified that the test student booked TEST101 session 3 and received booking 2 with status confirmed. |
 | Student My Bookings | Signed-in `/my-bookings` loads account-owned history, including cancelled/past records and server-supplied meeting access | User verified booking 2 appeared and its Join meeting link worked; My Bookings also passed a browser refresh check. Student cancellation of a fresh booking passed and showed Cancelled. |
@@ -146,11 +147,154 @@ Reproduction steps and remaining live checks using fresh records (leave demo **b
 4. As the tutor, open **My Sessions** and cancel only that fresh upcoming session. Verify empty/whitespace-only reasons cannot submit. Enter a test reason and confirm the warning about cancelling all confirmed bookings. Expect the refreshed session to show **Cancelled**, including after browser refresh.
 5. As the student, refresh **My Bookings**. The fresh rebooking should now be cancelled without Join meeting; the earlier cancelled booking should also remain in history. The cancelled statuses in both histories are user-confirmed above. Meeting-link removal, keeping a booking from the confirmation prompt, blank-reason rejection, post-cancellation browser refresh, Django errors, duplicate clicks under network throttling, and account changes while a request is pending remain additional unverified live checks.
 
+### Sixth integration step: approved university directory and signup selection
+
+This step adds the explicitly requested backend directory alongside the React picker integration. GET `/api/universities/` is public, read-only, and returns the full active directory as a JSON array. Each row contains only `id`, `name`, `is_active`, and `email_domains` (active approved exact domain strings). Inactive universities and domains are excluded. An active university with no active domains has an empty array and cannot satisfy the existing school-email domain validation. No membership or personal data is serialized. Country, state, and aliases are omitted because the current University model has no such fields; optional display fields in the future contract below are not fabricated.
+
+`backend/universities/views.py` uses a filtered domain prefetch (two queries for a nonempty directory), with a public 60-second cache header. `UniversityDirectorySerializer` in `backend/universities/serializers.py` explicitly lists public fields; `urls.py` adds the directory without replacing membership routes. Authentication is disabled for this public read, so a stale Bearer header does not block signup selection. No models or migrations changed.
+
+[CreateAccount.jsx](../src/components/CreateAccount.jsx) continues to use [studentApi.js](../src/services/studentApi.js) and the existing [SchoolSelector.jsx](../src/components/SchoolSelector.jsx). Loading/error disables selection; an empty directory has an explicit message, and failures offer retry. The development preview fallback is removed from signup. Preview-only schools remain separate development data and cannot become approved options. The API normalizer accepts positive safe integer IDs from Django, keeps their string representations for the picker, and the existing payload helper converts a selection back to its numeric ID. Partial paginated responses fail explicitly instead of hiding schools. Selecting a school grants no membership or verification.
+
+Actual checks:
+
+- `cd backend` then `pipenv run python manage.py test universities accounts --noinput`: **132 passed**, including 7 new public-directory tests, on the separate PostgreSQL test database.
+- `pipenv run python manage.py check`: passed.
+- `pipenv run python manage.py makemigrations --check --dry-run`: no changes detected. No development migrations or data writes were performed.
+- `cd frontend` then `npm test`: **179 passed**, including 7 new directory contract/search/real-ID/preview-rejection/error/empty/abort tests.
+- `npm run build`: passed.
+- `npm run lint`: the existing 4 errors and 4 warnings; no new findings. Existing errors remain in `BecomeTutor.jsx`, `useAppNavigation.js`, `navigation.js`, and `schoolSuggestions.js`; warnings remain in `App.jsx`, `BecomeTutor.jsx`, and `CreateAccount.jsx`.
+- `git diff --check`: passed.
+
+A read-only invocation of the actual directory view through Django's shell against the configured local database returned 200 and **Example University, ID 1**, with approved domain `students.example.edu`. This establishes the real local directory data, not a live browser result from that run. At that time the HTTP service at `127.0.0.1:8000` was unavailable. The user subsequently confirmed that the directory and browser school selection work.
+
+Directory/selection reproduction steps (core selection is now user-confirmed; error-state checks are additional):
+
+1. Start Django from `backend/` with `pipenv run python manage.py runserver`, and Vite from `frontend/` with `npm run dev`. Use Vite's displayed local URL; its existing `/api` proxy defaults to Django on port 8000.
+2. Open `/create-account` while signed out, with browser DevTools Network open. Reload and inspect GET `/api/universities/`: expect 200, an array, and the current real Example University ID/domain. No sign-in is required.
+3. In **School or university**, search **Example University** (or **EU**) and select it. The chosen name should remain after focus leaves the picker. With React DevTools if available, inspect `CreateAccount`'s selected `values.university`: expect the string `"1"`, matching the API's numeric `1`. No POST is needed to verify selection.
+4. Block the directory GET in DevTools and reload: expect the unavailable message and retry, with no preview school choices. Unblock and retry to restore the real list. Use network throttling for the loading state; empty-directory behavior has automated coverage and does not require deleting local universities.
+5. Stop at school selection. Account creation and combined email verification are implemented in the next step; missing-school requests remain follow-up work. The existing verified-account tutoring flow remains separate.
+
+### Seventh integration step: atomic student signup and combined email verification
+
+The existing Create Account and Verify Student Email screens now have their dedicated Django endpoints:
+
+- POST `/api/accounts/student-register/` accepts the existing payload below and requires a UUID `Idempotency-Key`. It returns 201 with `id`, normalized `email`, `student_membership: { university }`, and Boolean `verification_email_sent`.
+- POST `/api/accounts/verify-student-email/` accepts `{ "token": "..." }` only after explicit confirmation and returns `{ "email_verified": true, "membership_email_verified": true }` when both updates commit.
+- POST `/api/accounts/student-resend-verification/` accepts normalized email and returns a generic acknowledgement for unknown, verified, ineligible, cooldown-limited, or eligible addresses. Missing-school requests are still separate and unimplemented.
+
+`backend/accounts/student_serializers.py` validates names, exact active school/domain selection, Django password rules and matching confirmation, explicit Boolean `true` for student/18+ confirmations, and optional `student_year`. Client-supplied ownership/verification/privilege fields are rejected. `student_signup.py` creates User through the existing manager (password hashing) and calls membership model validation before saving. Both pending records and the retry receipt commit in one transaction. Student status and age are self-declared; email ownership verification is not independent proof of enrollment or age. Legacy register/verification routes, admin login, and JWT sign-in remain unchanged.
+
+`StudentSignup` is a durable retry receipt keyed by the frontend UUID, protected by database uniqueness and row locks. It stores a secret-keyed request digest, the signup identity, a verification nonce, and the finalized public response; no raw request body, password, or signed token is persisted. Exact key/payload replays return the stored 201 response without dispatching another email. A changed payload under the same key returns 400. Invalid registrations roll back the receipt as well as the user/membership. A concurrent retry while the original post-commit delivery callback is running returns controlled 503 `signup_pending`; the frontend keeps its key/details for an explicit retry. It does not automatically repeat the POST.
+
+Email is attempted only from `transaction.on_commit()`. Failure preserves the pending account, finalizes `verification_email_sent: false`, and allows an explicit resend. Successful dispatch means the configured backend accepted the message; the local console backend prints the link and does not deliver to a real inbox. Stable replay results are not rewritten by resends. The at-most-once registration dispatch reservation deliberately avoids automatic recovery sends: a process crash after commit can leave a pending response or unsent email, recoverable via the explicit resend flow. This is not a durable mail queue or an exactly-once delivery guarantee. Production receipt retention, cleanup/reconciliation, a real mail provider, and shared abuse controls remain deployment work.
+
+Combined tokens use a dedicated signing salt and a 24-hour timeout, bind the original account, membership, university, normalized email, and current nonce, and cannot be replaced with legacy registration or university-verification tokens. Verification locks the receipt, membership, user, then approved domain/university, rechecks current identity/eligibility and unverified flags, and updates both flags atomically with server `verified_at`. Only one concurrent use succeeds. Invalid, expired, tampered, changed-identity, cross-purpose, and reused tokens return the same controlled 400. No access/refresh tokens are issued during verification. Normal CSRF-protected login works after email confirmation.
+
+Public student endpoints accept JSON only, do not authenticate via cookies, set `Cache-Control: no-store`, and reject browser Origin headers that match neither the configured frontend origin nor the request's own origin. Non-browser callers may omit Origin. Existing login/refresh/logout CSRF requirements are unchanged. Per-IP throttles are 10/hour registration, 30/hour verification, and 10/hour resend, with numeric Retry-After on 429. Resend also uses a database-locked 60-second account cooldown and rotates the nonce, invalidating older links. Frontend resend controls re-enable after a minute. Local-cache IP counters are per-process and non-atomic; they are not sufficient distributed production abuse protection.
+
+`FRONTEND_ORIGIN` configures the trusted origin used to construct links, defaulting to `http://localhost:5173`. It never comes from the incoming Host header. Use the exact Vite origin for local checks and a trusted HTTPS origin outside DEBUG. `STUDENT_EMAIL_VERIFICATION_TIMEOUT_SECONDS` is 86400 and `STUDENT_RESEND_COOLDOWN_SECONDS` is 60. Tokens are removed from the browser address bar on entry and kept only in memory; reopening the original console link is required after a page refresh.
+
+Migrations generated and inspected, **not applied to development**:
+
+1. `universities.0002_universitymembership_student_year`: optional year, blank by default for existing memberships.
+2. `accounts.0002_studentsignup`: durable signup receipts and nonce/cooldown state; depends on the university migration.
+
+Actual checks for the signup step:
+
+- From `backend/`: `pipenv run python manage.py test accounts universities --noinput` ? **152 passed**, including 20 new signup tests covering atomicity, validation, password hashing, post-commit delivery/failure, idempotent and concurrent retries, nonce rotation, eligibility/identity changes, invalid/expired/reused/cross-purpose tokens, concurrent verification, and subsequent CSRF-protected JWT login.
+- `pipenv run python manage.py check` ? passed.
+- `pipenv run python manage.py makemigrations --check --dry-run` ? no changes detected.
+- `pipenv run python manage.py migrate --plan` ? exactly the two migrations above pending.
+- From `frontend/`: `npm test` ? **183 passed**, including four new retry/response, pending-key, link confirmation, and resend client tests.
+- `npm run build` ? passed.
+- `npm run lint` ? the same four existing errors and four warnings; no new findings. Errors remain in `BecomeTutor.jsx`, `useAppNavigation.js`, `navigation.js`, and `schoolSuggestions.js`; warnings remain in `App.jsx`, `BecomeTutor.jsx`, and `CreateAccount.jsx`.
+- `git diff --check` ? passed.
+
+Django tests use a separate PostgreSQL test database and the in-memory email backend; no demo accounts or memberships were created in development. The tests intentionally inject save failures to check rollback; those expected test exceptions do not represent a failed check. Live signup/verification remains pending.
+
+Pending browser signup check using the requested local test address:
+
+1. Review/apply the two pending migrations from `backend/` with `pipenv run python manage.py migrate`. Start Django (`pipenv run python manage.py runserver`) and Vite (`npm run dev` in `frontend/`). Use `http://localhost:5173` or configure `FRONTEND_ORIGIN` to match Vite before starting Django.
+2. While signed out, open `/create-account`. Select **Example University** from Django, enter `directory-test@students.example.edu`, names and a strong matching password of your choice, and explicitly check current student and age 18+. Optional year is saved if supplied. Review and create the account. If this address already exists, use resend/sign-in as appropriate; do not reset its data.
+3. Expect the check-email screen and a single new verification email in Django's console. A retry with the same form/key should reuse the saved result and not print another registration email. Do not share or record the link/token or password in reports.
+4. Open the full `/verify-student-email?...` link from the Django console. Opening it does not consume it. Click **Confirm school email**; expect success, then use **Continue to sign in** with the same address/password. Account and membership email flags should both be true; membership has a server verification timestamp and any selected year.
+5. Reopen the original link and confirm again: expect the invalid/expired/already-used message. For an expired link or failed delivery, use **Need a new verification link?**; allow the one-minute resend cooldown. New links invalidate previous ones. Do not expect delivery to a real inbox from the console backend.
+6. Check field validation, verification errors, and sign-in restoration as additional live checks. These signup/verification browser outcomes are pending; the previously confirmed directory and tutoring flows are not being claimed as new signup evidence.
+
+### Eighth integration step: real course tutor applications
+
+[BecomeTutor.jsx](../src/components/BecomeTutor.jsx) replaces the tutor preview with a signed-in course application and saved application history. The existing **Become a tutor** navigation and `/become-a-tutor` route remain available. Signup and verification routes are unchanged by this step.
+
+Through the existing auth client, [tutoringApi.js](../src/services/tutoringApi.js) loads `GET /api/universities/membership/` for the saved university ID and `GET /api/tutoring/applications/` for the current user's applications. The applications endpoint enforces current university eligibility; React does not gate on `studentProfile.verified`. It then loads `GET /api/tutoring/courses/?university=<saved ID>` and offers only that university's active courses with real numeric IDs. No school directory or preview school/course ID is used to infer approval.
+
+The form requires one course, the earned grade (`B+`, `A-`, `A`, or `A+`), and a nonblank supporting explanation. POST `/api/tutoring/applications/` sends only `course`, `grade`, and `supporting_explanation`. Django derives ownership, rechecks eligibility/course university, rejects duplicates, and saves `pending`. Grades and explanations are self-reported reviewer evidence, not independently verified academic proof. No document upload, profile fields, notifications, or automatic approval are added.
+
+[tutorApplications.js](../src/services/tutorApplications.js) keeps the draft in memory for the signed-in account, blocks duplicate clicks during submission and reload, preserves values on failure, and ignores aborted/stale responses. Account changes and page exit clear drafts and results. Old preview browser-storage drafts are neither read nor submitted. POSTs are not automatically retried after uncertain failures; the message directs the student to refresh application history first. Loading, missing membership, expired sign-in, eligibility/validation errors, empty courses, and empty history have explicit states.
+
+After a successful POST, the application ID is shown and GET reloads saved applications. Browser refresh or **Refresh applications** retrieves **Pending**, **Approved**, or **Rejected**, reviewer notes and review time from Django. An inactive course's historical application remains visible by course ID if its catalog entry is absent. Already-applied courses cannot be submitted again, including rejected applications; editing/resubmission remains unsupported. Approval stays in Django Admin, which records reviewer/time and enforces current eligibility. Approved applications link to **Create session**, whose existing fresh applications/course reads offer active approved courses.
+
+Actual checks for this frontend-only step:
+
+- `npm test`: **199 passed**, including 16 new application tests for payloads, university scoping, validation/duplicates, review statuses, errors, account changes, stale responses, duplicate-click prevention, and the approved-course/signup route contracts.
+- `npm run build`: passed.
+- `npm run lint`: **3 existing errors and 3 existing warnings; no new findings**. Errors remain in `useAppNavigation.js`, `navigation.js`, and `schoolSuggestions.js`; warnings remain in `App.jsx` and `CreateAccount.jsx`. Replacing the preview removed the previous `BecomeTutor.jsx` error and warning.
+- From `backend/`, `pipenv run python manage.py test tutoring.tests --noinput`: **32 passed** against the separate PostgreSQL test database, covering application/course API, constraints, eligibility, ownership, duplicate handling and admin approval/audit behavior.
+- `pipenv run python manage.py check`: passed. `pipenv run python manage.py makemigrations --check --dry-run`: no changes detected.
+- `git diff --check`: passed. No backend code, dependencies, or migrations added by this integration step; earlier signup work is preserved.
+
+User-confirmed browser result: the newly verified student account applied for TEST101 in React, received approval in Django Admin, and could create a session in React after approval. No application/session ID, HTTP status, reviewer-note check, or error-path result is inferred from that report.
+
+Reproduction steps and additional checks (automated API tests use HTTP mocks on the frontend and Django's separate test database on the backend):
+
+1. Run local Django and Vite using the existing setup. Sign in as the new student after completing email verification. Open **Become a tutor** or `/become-a-tutor`.
+2. Select **TEST101**, choose the earned grade, enter a supporting explanation, and submit once. TEST101 was observed as an active course at Example University in the local catalog; the student's verified membership must match its university. Expected: a saved application ID and **Pending** status. Refresh the browser and confirm it remains Pending.
+3. In a separate admin tab, open **Tutoring > Tutor course approvals**, select that application ID, set status to **Approved**, optionally enter a review note, and save. Django records the reviewer and review time; the applicant must still meet eligibility.
+4. Return to React, select **Refresh applications**, and confirm **Approved** plus the review details. Select **Create session** and confirm TEST101 is now offered with its real course ID. No session needs to be created for this check.
+5. Check a duplicate application, blank explanation, unavailable eligibility, and sign-out/account switching as additional browser checks. These additional checks, pending-status persistence, and review-detail display remain unverified; the successful application/admin approval/session-creation flow above is user-confirmed.
+
+### Ninth integration step: Find a Tutor uses live availability
+
+**Find a Tutor** at `/tutors` (also the home route) now renders [AvailableSessions.jsx](../src/components/AvailableSessions.jsx) in its grouped view. It uses the same authenticated [tutoringApi.js](../src/services/tutoringApi.js) GET `/api/tutoring/sessions/` and [sessionBrowser.js](../src/services/sessionBrowser.js) state/booking flow as Available sessions. [liveTutors.js](../src/utils/liveTutors.js) groups by numeric `tutor` ID, deduplicates courses by numeric `course` ID, and orders sessions/tutors by their next returned start time. Equal tutor names do not merge different people, and equal course titles do not merge different course IDs.
+
+Cards show the tutor name, course code/title/university, topic, session type and start/end times in the labeled browser timezone. A tutor appears only while Django returns bookable sessions for them. This is availability discovery, not a directory of all approved tutors. Django remains authoritative for university eligibility, approval, availability, capacity and booking cutoffs; the page neither calculates remaining seats nor gates on `studentProfile.verified`.
+
+The 18 sample profiles, sample search suggestions/course shortcuts, rating/language filters, review labels, and preview profile panels are removed from Find a Tutor. Legacy query filters do not filter live results. Browse courses and the legacy `/sessions` preview remain separate future integration work; their sample records are never merged into these cards. Old sample profile links without the legacy session-preview context show the unavailable-page state.
+
+Booking posts only `{ "session": <numeric ID> }` to `/api/tutoring/bookings/`, shows the confirmed booking ID/status, and refreshes availability. A filled session disappears; a group may remain bookable for others. My Bookings is linked from the confirmation and remains the authorized place to retrieve a meeting link. Neither session cards nor tutor groups expose meeting links, email addresses, or fields invented from sample profiles.
+
+Signed-out/restoring-auth, loading, empty availability, eligibility denial, expired sign-in and service/booking errors have explicit states. Eligibility denial links to Student school details. Refresh retries GET; POST is not automatically replayed. Account changes clear results and abort requests; stale replies are ignored. Duplicate submission prevention and successful-booking retention if refresh fails are shared with Available sessions. Signup routes and Django Admin approval behavior are unchanged; no backend edits or migrations are needed.
+
+Actual checks:
+
+- `npm test`: **206 passed**, including seven added tests for grouping/identity, course deduplication, ordering, response field privacy, real booking/refresh behavior, denied access without fallback profiles, and rendered tutor/session cards.
+- `npm run build`: passed.
+- `npm run lint`: **3 existing errors and 3 existing warnings; no new findings**. Errors remain in `useAppNavigation.js` (unused variable), `navigation.js` (control-character regex), and `schoolSuggestions.js` (unused assignment). Existing effect-dependency warnings remain in `App.jsx` and `CreateAccount.jsx`.
+- `git diff --check`: passed.
+
+User-confirmed live browser results against Django:
+
+- A fresh TEST101 session appeared in Find a Tutor after refresh.
+- The student booked the session.
+- The filled one-on-one session disappeared from availability.
+- The confirmed booking appeared in My Bookings.
+- The 18 sample profiles are gone.
+
+These manual results are separate from the 206 passing automated tests reported above. No additional HTTP statuses, IDs, meeting-link checks, or error-path results are inferred.
+
+Reproduction steps and remaining browser checks:
+
+1. With Django and Vite running, sign in as the approved TEST101 tutor. Create a fresh session starting in the future, using a valid 30-90 minute interval, existing schedule gaps/limits, and a valid-format meeting URL. Confirm its saved session ID.
+2. Sign in as a different verified, eligible student, preferably in a separate browser profile. Open **Find a Tutor** or `/tutors`. Expect that tutor's real name and TEST101 session with browser-local times, grouped under one tutor card. Multiple returned sessions for the same tutor share that card.
+3. Verify the 18 sample profiles, ratings, languages, preview search/filter controls, and profile popups are absent. Refresh the browser to confirm sign-in restoration reloads live availability. Find a Tutor should agree with Available sessions.
+4. Book the fresh session once. Expect a real booking ID and confirmed status, followed by refreshed availability. A filled one-on-one session disappears; a group may remain for other students. Follow **View My Bookings** for the saved booking and any server-authorized Join meeting link.
+5. Sign out and confirm only the sign-in prompt remains. If no bookable sessions exist, expect the explicit empty state rather than sample fallback. Sign-out, empty-state, eligibility/error/retry/account-switch behavior, multiple-session grouping, and meeting-link access from this fresh booking remain additional live checks; the successful discovery/booking/history results above are user-confirmed.
+
 ## 1. Student-only registration and school verification
 
 ### Approved school directory
 
-- [ ] `GET /api/universities/` public, returning the full active directory as an array, or `{ "results": [...] }` with **all results** (pagination needs an explicit adapter before use).
+- [x] `GET /api/universities/` public, returning the full active directory as an array. Implemented response: `id`, `name`, `is_active`, and active `email_domains`. Django tests pass; directory and browser selection are now user-confirmed. The optional display fields in the example below describe possible future data, not fields in the current model.
 
 ```json
 [{ "id": 1, "name": "Example University", "country": "United States",
@@ -161,7 +305,7 @@ Reproduction steps and remaining live checks using fresh records (leave demo **b
 IDs are positive integers; `email_domains` contains only active approved exact **student-issued** domains. `country`, `state` and `aliases` are optional display/search fields (prefer a standard country code internally). Same-name schools may exist in different places, so retain distinct institution IDs. Frontend searches names and abbreviations, then shows no more than eight suggestions with location. Do not expose student emails or counts of pending accounts. The frontend checks domain fit for feedback; the server must enforce it independently. A subdomain is accepted only if explicitly listed; `.edu` alone is not trusted.
 
 - [ ] Build a maintainable school import/review process. The [Hipo directory](https://github.com/Hipo/university-domains-list) supplies a useful starting list of names and countries, but its coverage is incomplete and its listed domains can differ from actual student email domains. The frontend's [snapshot](../src/data/school-preview-source.md) has 10,254 entries and is **development preview only**. Curate active institutions and student-issued email domains before registration; never import Hipo domains as automatically approved. Refresh names and aliases periodically, merge true duplicates, preserve distinct campuses, and support school additions through review.
-- [ ] Supply the whole approved directory (or coordinate a paged/search adapter with the frontend before changing the contract). The current frontend expects full results; a first page alone would hide schools. Serve a cacheable response and keep school IDs stable. Alias examples such as `WPU` should resolve to the intended school while the location distinguishes duplicates.
+- [x] Supply the whole approved directory (coordinate a paged/search adapter with the frontend before changing the contract). The current frontend expects full results; a first page alone would hide schools. Serve a cacheable response and keep school IDs stable. Alias examples such as `WPU` should resolve to the intended school while the location distinguishes duplicates.
 
 ### Missing-school requests (NEW)
 
@@ -170,7 +314,7 @@ IDs are positive integers; `email_domains` contains only active approved exact *
 
 ### Atomic student registration (NEW, not legacy register)
 
-- [ ] `POST /api/accounts/student-register/`, public JSON, `Idempotency-Key` UUID header. Must save account + pending university membership atomically, validate active school/domain, unique email, password and both confirmations. Enqueue email after the transaction commits. Retrying the same key/payload must not duplicate account creation or email dispatch; a reused key with a different payload must fail.
+- [x] `POST /api/accounts/student-register/`, public JSON, `Idempotency-Key` UUID header. Must save account + pending university membership atomically, validate active school/domain, unique email, password and both confirmations. Enqueue email after the transaction commits. Retrying the same key/payload must not duplicate account creation or email dispatch; a reused key with a different payload must fail.
 
 ```json
 {
@@ -199,12 +343,12 @@ Required successful response (201; stable replay response for idempotent retries
 Return `verification_email_sent: false` if the account was saved but dispatch failed; frontend offers resend. Do not return success for ignored school fields. 400 validation uses DRF field arrays, e.g. `{ "email": ["Use your school email address."] }`. Do not expose database traces. Rate-limit registration/resend with 429 and numeric `Retry-After` seconds.
 
 - [ ] Enforce the **student-only, currently enrolled, 18+ policy across every account creation path**, including legacy generic register, admin/import/social auth as applicable. Frontend checkboxes are not enforcement. Current enrollment is self-attested; school email access is verified. Do not describe this as identity or enrollment verification.
-- [ ] Add and persist optional `student_year` and expose it in membership GET (below). Reuse existing account first/last name; do not create duplicate identity fields unnecessarily.
+- [x] Add and persist optional `student_year` and expose it in membership GET (below). Reuse existing account first/last name; do not create duplicate identity fields unnecessarily.
 
 ### One email link verifies both account and school mailbox
 
 - [ ] Send an actual email through a configured mail provider (current console output/raw token instructions are not delivery). Include the trusted configured frontend origin, e.g. `https://app.example/create-account` for entry, and **`https://app.example/verify-student-email?token=...`** for confirmation. Construct links from configured origins, not an untrusted Host header. SPA hosting must serve `index.html` for this deep link. No tracking pixels on the verification page.
-- [ ] `POST /api/accounts/verify-student-email/` public `{ "token": "..." }`.
+- [x] `POST /api/accounts/verify-student-email/` public `{ "token": "..." }`.
   Must verify the account email AND membership email together only when they match the current school/email registration. Bind a purpose-specific, single-use, expiring token to user, school, membership and email; recheck active user/school/domain and eligibility. Do not accept a legacy generic account token as proof of school verification. Expired, tampered, reused or reassigned tokens return 400. GET/browser prefetch/email scanners must not consume the token.
 
 ```json
@@ -213,8 +357,8 @@ Return `verification_email_sent: false` if the account was saved but dispatch fa
 
 The frontend removes the token from the address bar before React navigation captures history, keeps it only in memory, and posts only after the user clicks Confirm. Reload requires reopening the original email link. Verification does not automatically sign in the user.
 
-- [ ] `POST /api/accounts/student-resend-verification/` public `{ "email": "..." }`. Return the same successful JSON response for unknown, already-verified and eligible addresses to avoid exposing account existence. Apply server throttling and resend limits, invalidate older links as appropriate, handle delivery failure without logging tokens. Frontend message is intentionally generic.
-- [ ] Decide CSRF/origin protection for new public POST routes and retain server throttling. The existing authenticated refresh/login/logout flow already uses CSRF; do not replace it or return refresh tokens in JSON. New routes above currently use same-origin JSON requests, not session authentication. If these routes require a CSRF header, coordinate an adapter update before release.
+- [x] `POST /api/accounts/student-resend-verification/` public `{ "email": "..." }`. Return the same successful JSON response for unknown, already-verified and eligible addresses to avoid exposing account existence. Apply server throttling and resend limits, invalidate older links as appropriate, handle delivery failure without logging tokens. Frontend message is intentionally generic.
+- [x] Decide CSRF/origin protection for the implemented public student POST routes and retain server throttling (JSON-only, no cookie authority, Origin validation; see implementation above). Missing-school requests still need their own implementation. The existing authenticated refresh/login/logout flow already uses CSRF; do not replace it or return refresh tokens in JSON. New routes above currently use same-origin JSON requests, not session authentication. If these routes require a CSRF header, coordinate an adapter update before release.
 
 ### Account-bound school and existing accounts
 
@@ -229,27 +373,30 @@ The frontend removes the token from the address bar before React navigation capt
 }
 ```
 
-The existing numeric university/email/eligibility fields already exist; `university_name` and `student_year` are additions. Missing membership remains 404. Frontend requires server verification flags plus a matching approved directory domain before enabling My school. Failures do not grant verification. Pending accounts cannot sign in until email confirmation, matching the existing login policy.
+The numeric university/email/eligibility fields and `student_year` now exist; `university_name` remains a proposed addition, with the current frontend obtaining names from the directory. Missing membership remains 404. Frontend requires server verification flags plus a matching approved directory domain before enabling My school. Failures do not grant verification. Pending accounts cannot sign in until email confirmation, matching the existing login policy.
 
 - [ ] Reject arbitrary university reassignment from profile/filter/application requests server-side. A future school transfer requires its own re-verification/admin policy. “Any school / My school” only changes discovery; no school picker is exposed there.
 - [ ] Define a verified enrollment/migration path for older accounts with no school membership. Current status screen explains the missing membership; frontend does not invent one. Password recovery is still missing and needs its own contract before a reset link is offered.
 - [ ] Integration test with real Django/database/mail: student creation, duplicate retries, invalid school/domain, missing confirmations, weak password, mail outage/resend, expired/reused token, both flags set atomically, verified login, membership read, logout/session expiry. Check domain deactivation and any account email change invalidate eligibility.
 
-## 2. Tutor applications (frontend preview already built)
+## 2. Tutor applications (live course application implemented)
 
-- [ ] Authenticated, eligible students reuse account name, immutable school and optional year. Backend must derive name/school from authenticated identity, not trust a different school in the submitted profile.
-- [ ] Align the existing `course`, `grade`, `supporting_explanation` application contract with the frontend's course, subject topics, learning levels, teaching languages, teaching style and experience. Decide which fields are public vs reviewer-only. Preview currently collects no official records/uploads and grants no approval.
-- [ ] Return pending/rejected/approved status and per-course approval. Existing check badge means **approved to tutor this subject**; no global expertise claim. Only approved offerings may expose requestable times.
-- [ ] Separate sample string course IDs from numeric backend course IDs. Unlisted subjects need moderation, not automatic course creation.
-- [ ] Save/load account-owned drafts and application status before replacing tab-only preview storage. Guest previews and another account's drafts must not silently become a student's application.
+The eighth integration step above implements the existing Django contract. Application, admin approval and subsequent React session creation are now user-confirmed in the browser; additional error-path checks remain pending.
+
+- [x] Authenticated eligible students apply for a course at their saved university. Django derives ownership and university from the current account/membership; clients cannot submit alternate ownership or review fields.
+- [x] Submit only `course`, `grade`, `supporting_explanation`; show saved pending/rejected/approved status per course. Approval remains in Django Admin, and Create session uses active approved course IDs. There is no global tutor role or independent grade verification.
+- [x] Use real numeric course IDs; preview string IDs and stored preview drafts never become applications. Saved application history comes from Django; unsent drafts exist only in memory and are discarded on account change or page exit.
+- [ ] Expanded tutor profiles (subject topics, learning levels, teaching languages, teaching style/experience) remain separate future work. Decide which fields would be public versus reviewer-only before extending the current contract. Document uploads are not implemented.
+- [ ] Unlisted subjects need moderation, not automatic course creation. Persistent application drafts and application editing/resubmission are not implemented.
 
 ## 3. Discovery, tutor cards and course browsing
 
-- [ ] Replace sample courses/tutors with active catalog endpoints and stable IDs. Return course topics, category (college/practical skill), course images, tutor headshot/header, school affiliation, year, teaching language/level, and **approval for the offering shown**.
-- [ ] Support course/topic/tutor search suggestions and counts respecting active filters. Current counts are derived from sample data, not university-wide totals.
-- [ ] Support availability (day/date/time of day in viewer timezone), format, duration, learning level, year, language, rating and authenticated My school. Combined scheduling filters must match the same session. Do not accept a URL school ID as authenticated identity.
+- Find a Tutor now uses real available sessions, grouped by tutor ID, as described in step nine. Discovery after refresh, booking, removal of the filled one-on-one session, confirmed My Bookings history, and removal of the 18 sample profiles are user-confirmed against Django. Sample-dependent filters and labels are removed from that screen; additional browser checks remain listed above.
+- [ ] Integrate the separate Browse courses page and any future public tutor profiles with active catalog endpoints. Additional topics, category, images, tutor headshot/header, year, teaching language/level, and public profile fields need supported data/contracts before display.
+- [ ] Add live course/topic/tutor search suggestions and filters if needed, using supported server fields and counts. Old preview queries do not constrain current live tutor cards.
+- [ ] Future availability, format, duration and authenticated My school filters must match the same returned session and current account context. Do not accept a URL school ID as authenticated identity. Language, learning-level and rating filters require real supporting data first.
 - [ ] Ratings require actual review count and valid rating. A score without reviews is not feedback. Implement authorization/moderation/eligibility before accepting reviews.
-- [ ] Define pagination, loading/error/empty states and sorting semantics before swapping data adapters. Frontend sample school names are used only to match demonstration tutors after an exact verified-school-name match; this is not live tutor discovery.
+- [ ] Coordinate pagination before changing the current unpaginated availability response. The live screen already has loading/error/empty states and orders by next returned session; sample school matching remains only in legacy preview behavior.
 
 ## 4. Booking and My sessions (frontend preview already built)
 

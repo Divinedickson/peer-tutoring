@@ -9,4 +9,7 @@
 .live-session-card dt { color: var(--color-text-muted); font-size: .8125rem; margin-bottom: 6px; }
 .live-session-card dd { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
 .available-sessions button:disabled { opacity: .55; cursor: not-allowed; }
+.live-tutor-card h2, .live-tutor-session h3 { overflow-wrap: anywhere; }
+.live-tutor-courses { padding-left: 20px; line-height: 1.7; overflow-wrap: anywhere; color: var(--color-text-muted); }
+.live-tutor-session { border-top: 1px solid var(--color-border); margin-top: 24px; padding-top: 24px; }
 @media (max-width: 560px) { .live-session-toolbar { align-items: stretch; flex-direction: column; } .live-session-card dl { grid-template-columns: minmax(0, 1fr); } }

@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractUser
 from django.db import models
@@ -54,3 +56,16 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email
+
+
+class StudentSignup(models.Model):
+    """Durable retry receipt; never stores raw passwords or verification tokens."""
+    key = models.UUIDField(primary_key=True)
+    request_digest = models.CharField(max_length=64)
+    user = models.OneToOneField(User, null=True, on_delete=models.CASCADE)
+    membership = models.OneToOneField("universities.UniversityMembership", null=True, on_delete=models.CASCADE)
+    identity = models.JSONField(default=dict)
+    response = models.JSONField(null=True)
+    verification_nonce = models.UUIDField(default=uuid.uuid4)
+    last_sent_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)

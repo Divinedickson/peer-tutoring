@@ -6,9 +6,9 @@ export const studentYears = [
 
 export function normalizeSchools(data) {
   const rows = Array.isArray(data) ? data : data?.results
-  if (!Array.isArray(rows)) throw new Error('School directory unavailable')
+  if (!Array.isArray(rows) || (!Array.isArray(data) && (data.next || data.previous || (Number.isInteger(data.count) && data.count !== rows.length)))) throw new Error('Complete school directory unavailable')
   const ids = new Set()
-  return rows.filter((row) => Number.isInteger(row?.id) && row.id > 0 && typeof row.name === 'string' && row.name.trim() && row.is_active !== false && !ids.has(row.id) && ids.add(row.id)).map((row) => ({
+  return rows.filter((row) => Number.isSafeInteger(row?.id) && row.id > 0 && typeof row.name === 'string' && row.name.trim() && row.is_active !== false && !ids.has(row.id) && ids.add(row.id)).map((row) => ({
     id: String(row.id), name: row.name.trim(), domains: Array.isArray(row.email_domains) ? [...new Set(row.email_domains.filter((domain) => typeof domain === 'string' && /^[a-z0-9.-]+$/i.test(domain)).map((domain) => domain.toLowerCase()))] : [],
     ...(typeof row.country === 'string' && row.country.trim() ? { country: row.country.trim().slice(0, 80) } : {}),
     ...(typeof row.state === 'string' && row.state.trim() ? { state: row.state.trim().slice(0, 80) } : {}),

@@ -13,6 +13,11 @@ export function ResendStudentEmail({ initialEmail = '' }) {
   const abortRef = useRef(null)
   const busyRef = useRef(false)
   useEffect(() => () => abortRef.current?.abort(), [])
+  useEffect(() => {
+    if (!sent) return
+    const timer = setTimeout(() => setSent(false), 60000)
+    return () => clearTimeout(timer)
+  }, [sent])
   async function submit(event) {
     event.preventDefault()
     if (busyRef.current || sent) return

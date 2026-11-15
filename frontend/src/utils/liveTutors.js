@@ -1,0 +1,20 @@
+// Group only the authenticated availability response. IDs, not names, identify
+// tutors/courses; no preview profiles or inferred ratings enrich these results.
+export function groupSessionsByTutor(sessions) {
+  const tutors = new Map()
+  for (const session of sessions) {
+    let tutor = tutors.get(session.tutor)
+    if (!tutor) {
+      tutor = { id: session.tutor, name: session.tutor_name, courses: [], sessions: [] }
+      tutors.set(tutor.id, tutor)
+    }
+    if (!tutor.courses.some((course) => course.id === session.course)) {
+      tutor.courses.push({ id: session.course, code: session.course_code, title: session.course_title, university: session.university_name })
+    }
+    tutor.sessions.push(session)
+  }
+  for (const tutor of tutors.values()) {
+    tutor.sessions.sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at) || a.id - b.id)
+  }
+  return [...tutors.values()].sort((a, b) => Date.parse(a.sessions[0].start_at) - Date.parse(b.sessions[0].start_at) || a.id - b.id)
+}

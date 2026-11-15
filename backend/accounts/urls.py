@@ -2,11 +2,15 @@ from django.urls import path
 
 from .views import RegisterView, VerifyEmailView
 from .jwt_views import CSRFView, LoginView, RefreshView, LogoutView, MeView
+from .student_views import StudentRegisterView, VerifyStudentEmailView, StudentResendView
 
 
 app_name = "accounts"
 
 urlpatterns = [
+    path("student-register/", StudentRegisterView.as_view(), name="student-register"),
+    path("verify-student-email/", VerifyStudentEmailView.as_view(), name="verify-student-email"),
+    path("student-resend-verification/", StudentResendView.as_view(), name="student-resend-verification"),
     path("csrf/", CSRFView.as_view(), name="csrf"),
     path("login/", LoginView.as_view(), name="login"),
     path("refresh/", RefreshView.as_view(), name="refresh"),

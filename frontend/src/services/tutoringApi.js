@@ -8,14 +8,31 @@ export class TutoringApiError extends Error {
   }
 }
 
-const inputFields = ['course', 'topic', 'description', 'start_at', 'end_at', 'meeting_url', 'session_type', 'session', 'reason']
+const inputFields = ['course', 'topic', 'description', 'start_at', 'end_at', 'meeting_url', 'session_type', 'session', 'reason', 'grade', 'supporting_explanation']
 const messageOf = (value) => (Array.isArray(value) ? value : [value])
   .filter((item) => typeof item === 'string').join(' ').slice(0, 600)
 
+function readApplications(data) {
+  if (!Array.isArray(data) || data.some((item) => !Number.isSafeInteger(item?.id) || item.id <= 0
+      || !Number.isSafeInteger(item.course) || item.course <= 0
+      || !['pending', 'approved', 'rejected'].includes(item.status)
+      || !['B+', 'A-', 'A', 'A+'].includes(item.grade)
+      || typeof item.supporting_explanation !== 'string'
+      || typeof item.review_note !== 'string'
+      || !['submitted_at', 'reviewed_at'].every((key) => (key === 'reviewed_at' && item[key] === null)
+        || (typeof item[key] === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(item[key]) && Number.isFinite(Date.parse(item[key])))))) {
+    throw new TutoringApiError('contract', 'Could not read the saved applications. Refresh applications before retrying.')
+  }
+  return data.map(({ id, course, grade, supporting_explanation, status, submitted_at, reviewed_at, review_note }) =>
+    ({ id, course, grade, supporting_explanation, status, submitted_at, reviewed_at, review_note }))
+}
+
 export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), auth = authClient, timeoutMs = 12000 } = {}) {
-  async function request(path, userId, { body, signal } = {}) {
+  async function request(path, userId, { body, signal, base = '/api/tutoring/', query } = {}) {
     const booking = path === 'bookings'
-    const uncertain = path.endsWith('/cancel')
+    const uncertain = path === 'applications'
+      ? 'Could not confirm whether your application was saved. Refresh your applications before retrying. Your values are retained; the request will not be sent again automatically.'
+      : path.endsWith('/cancel')
       ? 'Could not confirm the cancellation. Refresh your history to check its current status before retrying. The request will not be sent again automatically.'
       : booking
       ? 'Could not confirm whether your booking was saved. Check with Django before retrying; the request will not be sent again automatically.'
@@ -34,7 +51,7 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       // Refresh can restore a different account after another tab signs in.
       checkAccount()
       if (controller.signal.aborted) throw new TutoringApiError('unavailable', 'The request timed out. Please try again.')
-      const response = await fetchImpl(`/api/tutoring/${path}/`, {
+      const response = await fetchImpl(`${base}${path}/${query ? `?${new URLSearchParams(query)}` : ''}`, {
         method: body === undefined ? 'GET' : 'POST', mode: 'same-origin', credentials: 'same-origin',
         cache: 'no-store', redirect: 'error', signal: controller.signal,
         headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
@@ -70,6 +87,35 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
     }
   }
   return {
+    applicationForm: async (userId, signal) => {
+      // The applications GET is the authoritative eligibility check. Membership
+      // supplies the university ID; no preview/profile-derived ID is trusted.
+      const [membership, data] = await Promise.all([
+        request('membership', userId, { signal, base: '/api/universities/' }),
+        request('applications', userId, { signal }),
+      ])
+      if (!Number.isSafeInteger(membership?.university) || membership.university <= 0) throw new TutoringApiError('contract', 'Could not read your saved university. Check your student school details.')
+      const applications = readApplications(data)
+      const courses = await request('courses', userId, { signal, query: { university: membership.university } })
+      if (!Array.isArray(courses) || courses.some((course) => !Number.isSafeInteger(course?.id) || course.id <= 0
+          || !Number.isSafeInteger(course.university) || !['code', 'title', 'university_name'].every((key) => typeof course[key] === 'string'))) {
+        throw new TutoringApiError('contract', 'Could not read your university courses. Please refresh applications.')
+      }
+      return { university: membership.university, applications,
+        courses: courses.filter((course) => course.university === membership.university)
+          .map(({ id, university, university_name, code, title }) => ({ id, university, university_name, code, title })) }
+    },
+    applyToCourse: async (userId, payload, signal) => {
+      const { course, grade, supporting_explanation } = payload
+      if (!Number.isSafeInteger(course) || course <= 0 || !['B+', 'A-', 'A', 'A+'].includes(grade)
+          || typeof supporting_explanation !== 'string' || !supporting_explanation.trim()) {
+        throw new TutoringApiError('validation', 'Choose a course, an eligible grade, and a supporting explanation.')
+      }
+      const data = await request('applications', userId, { body: { course, grade, supporting_explanation: supporting_explanation.trim() }, signal })
+      const [application] = readApplications([data])
+      if (application.course !== course || application.status !== 'pending') throw new TutoringApiError('contract', 'Could not confirm the saved application. Refresh applications before retrying.')
+      return application
+    },
     cancelBooking: async (userId, bookingId, signal) => {
       if (!Number.isSafeInteger(bookingId) || bookingId <= 0) throw new TutoringApiError('validation', 'Choose a valid booking.')
       const data = await request(`bookings/${bookingId}/cancel`, userId, { body: {}, signal })
@@ -131,6 +177,7 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
     sessions: async (userId, signal) => {
       const data = await request('sessions', userId, { signal })
       if (!Array.isArray(data) || data.some((session) => !Number.isSafeInteger(session?.id) || session.id <= 0
+          || !['tutor', 'course', 'university'].every((key) => Number.isSafeInteger(session[key]) && session[key] > 0)
           || !['one_on_one', 'group'].includes(session.session_type)
           || !['course_code', 'course_title', 'topic', 'tutor_name', 'university_name'].every((key) => typeof session[key] === 'string')
           || !['start_at', 'end_at'].every((key) => typeof session[key] === 'string'
@@ -139,8 +186,8 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       }
       // Keep live cards limited to public server fields. Capacity is not a
       // remaining-seat count; availability/cutoffs are decided by Django.
-      return data.map(({ id, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type }) =>
-        ({ id, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type }))
+      return data.map(({ id, tutor, course, university, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type }) =>
+        ({ id, tutor, course, university, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type }))
     },
     bookSession: async (userId, sessionId, signal) => {
       if (!Number.isSafeInteger(sessionId) || sessionId <= 0) throw new TutoringApiError('validation', 'Choose a valid session.')

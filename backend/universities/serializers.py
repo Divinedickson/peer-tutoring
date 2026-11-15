@@ -8,6 +8,17 @@ from rest_framework import serializers
 from .models import University, UniversityMembership
 
 
+class UniversityDirectorySerializer(serializers.ModelSerializer):
+    email_domains = serializers.SlugRelatedField(
+        source="approved_domains", many=True, read_only=True, slug_field="domain",
+    )
+
+    class Meta:
+        model = University
+        fields = ("id", "name", "is_active", "email_domains")
+        read_only_fields = fields
+
+
 class UniversityVerificationSerializer(serializers.Serializer):
     token = serializers.CharField(write_only=True, allow_blank=False, trim_whitespace=False)
 
@@ -67,7 +78,7 @@ class MembershipResponseSerializer(serializers.ModelSerializer):
     class Meta:
         model = UniversityMembership
         fields = (
-            "id", "university", "university_email", "email_verified", "verified_at",
+            "id", "university", "university_email", "email_verified", "verified_at", "student_year",
             "current_student_confirmed", "age_18_or_older_confirmed",
             "eligibility_confirmed_at", "created_at", "updated_at",
         )

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createStudentApi } from './studentApi.js'
+import { captureStudentVerification, getStudentVerificationToken, clearStudentVerificationToken } from '../utils/verificationToken.js'
 
 const response = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
 
@@ -53,4 +54,54 @@ test('HTML failures and aborted calls cannot become verification success', async
   await assert.rejects(api.verify('token'), (error) => error.code === 'unavailable' && !error.message.includes('internal'))
   const controller = new AbortController(); controller.abort()
   await assert.rejects(api.verify('token', controller.signal), { code: 'aborted' })
+})
+
+test('registration retry keeps its caller key and response contract without automatic resubmission', async () => {
+  let calls = 0
+  const payload = { email: 'new@students.example.edu', university: 1 }
+  const saved = { id: 7, email: payload.email, student_membership: { university: 1 }, verification_email_sent: false }
+  const api = createStudentApi({ fetchImpl: async (path, options) => {
+    calls++
+    assert.equal(path, '/api/accounts/student-register/')
+    assert.equal(options.headers['Idempotency-Key'], 'test-stable-key')
+    assert.equal(options.headers.Authorization, undefined)
+    if (calls === 1) throw new TypeError('Disconnected')
+    return response(saved, 201)
+  } })
+  await assert.rejects(api.register(payload, { idempotencyKey: 'test-stable-key' }), { code: 'unavailable' })
+  assert.equal(calls, 1)
+  assert.deepEqual(await api.register(payload, { idempotencyKey: 'test-stable-key' }), saved)
+})
+
+test('pending and mismatched idempotency requests are actionable without claiming signup success', async () => {
+  await assert.rejects(createStudentApi({ fetchImpl: async () => response({ code: 'signup_pending' }, 503) }).register({}), { code: 'pending' })
+  await assert.rejects(createStudentApi({ fetchImpl: async () => response({ non_field_errors: ['This key was used with different registration details.'] }, 400) }).register({}), (error) => error.message.includes('different registration details'))
+})
+
+test('opening the verification link does not POST until explicit confirmation and both flags are required', async () => {
+  let calls = 0
+  const api = createStudentApi({ fetchImpl: async (path, options) => {
+    calls++
+    assert.equal(path, '/api/accounts/verify-student-email/')
+    assert.deepEqual(JSON.parse(options.body), { token: 'signed-fixture' })
+    assert.equal(options.headers.Authorization, undefined)
+    return response({ email_verified: true, membership_email_verified: true })
+  } })
+  let address
+  captureStudentVerification({ href: 'http://localhost:5173/verify-student-email?token=signed-fixture' }, { state: null, replaceState: (_state, _title, url) => { address = url } })
+  assert.equal(address, '/verify-student-email')
+  assert.equal(calls, 0)
+  assert.deepEqual(await api.verify(getStudentVerificationToken()), { email_verified: true, membership_email_verified: true })
+  clearStudentVerificationToken()
+  assert.equal(getStudentVerificationToken(), '')
+})
+
+test('resend uses the public signup endpoint with only normalized email', async () => {
+  const api = createStudentApi({ fetchImpl: async (path, options) => {
+    assert.equal(path, '/api/accounts/student-resend-verification/')
+    assert.deepEqual(JSON.parse(options.body), { email: 'new@students.example.edu' })
+    assert.equal(options.headers.Authorization, undefined)
+    return response({ detail: 'Generic acknowledgement' })
+  } })
+  await api.resend(' NEW@STUDENTS.EXAMPLE.EDU ')
 })

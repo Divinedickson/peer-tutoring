@@ -27,17 +27,17 @@ export default function CreateAccount({ signInHref, onSignIn, headingRef }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    studentApi.schools(controller.signal).then((schools) => { if (!controller.signal.aborted) setCatalog({ phase: 'ready', schools }) }).catch(async () => {
-      if (controller.signal.aborted) return
-      if (!import.meta.env.DEV) { setCatalog({ phase: 'unavailable', schools: [] }); return }
-      try {
-        const { default: rows } = await import('../data/schoolsPreview.json')
-        if (!controller.signal.aborted) setCatalog({ phase: 'preview', schools: rows.map(([name, country, state], index) => ({ id: `preview-${index + 1}`, name, country, state, domains: [] })) })
-      } catch { if (!controller.signal.aborted) setCatalog({ phase: 'unavailable', schools: [] }) }
-    })
+    studentApi.schools(controller.signal)
+      .then((schools) => { if (!controller.signal.aborted) setCatalog({ phase: 'ready', schools }) })
+      .catch(() => { if (!controller.signal.aborted) setCatalog({ phase: 'unavailable', schools: [] }) })
     return () => controller.abort()
   }, [reload])
   useEffect(() => () => abortRef.current?.abort(), [])
+  useEffect(() => {
+    if (!created?.resent) return
+    const timer = setTimeout(() => setCreated((current) => current ? { ...current, resent: false } : current), 60000)
+    return () => clearTimeout(timer)
+  }, [created?.resent])
   useEffect(() => { headingRef.current?.focus({ preventScroll: true }) }, [stage])
   useEffect(() => { if (error) errorRef.current?.focus({ preventScroll: true }) }, [error])
 
@@ -67,7 +67,7 @@ export default function CreateAccount({ signInHref, onSignIn, headingRef }) {
       } finally { busyRef.current = false; if (!controller.signal.aborted) setBusy(false) }
       return
     }
-    const invalid = validateStudentAccount(values, catalog.schools, { preview: catalog.phase === 'preview' })
+    const invalid = validateStudentAccount(values, catalog.schools)
     setErrors(invalid)
     if (Object.keys(invalid).length) { setStage('details'); setError('Please check the highlighted fields.'); return }
     if (stage === 'details') { setStage('review'); setError(''); return }
@@ -110,10 +110,10 @@ export default function CreateAccount({ signInHref, onSignIn, headingRef }) {
         {stage === 'details' ? <fieldset className="student-fields" disabled={busy}>
           <legend className="visually-hidden">Your student account details</legend>
           {!missingSchool && <div className="student-field-pair">{[['first_name', 'First name', 'given-name'], ['last_name', 'Last name', 'family-name']].map(([key, label, autocomplete]) => <div className="student-field" key={key}><label htmlFor={`${id}-${key}`}>{label}</label><input {...props(key)} autoComplete={autocomplete} maxLength={150} required />{fieldError(key)}</div>)}</div>}
-          <div className="student-field"><SchoolSelector id={`${id}-university`} label="School or university" schools={catalog.schools} value={values.university} customName={values.unlisted_name} onChange={(value) => { change('university', value); if (value === unlistedSchoolId) setValues((current) => ({ ...current, password: '', password_confirm: '' })) }} onCustomChange={(name) => change('unlisted_name', name)} optional={false} requireCustom error={errors.university || errors.unlisted_name} hint="Search by school name or abbreviation. Choose an unlisted school to request its addition." />
+          <div className="student-field"><SchoolSelector id={`${id}-university`} label="School or university" schools={catalog.schools} value={values.university} customName={values.unlisted_name} onChange={(value) => { change('university', value); if (value === unlistedSchoolId) setValues((current) => ({ ...current, password: '', password_confirm: '' })) }} onCustomChange={(name) => change('unlisted_name', name)} optional={false} disabled={catalog.phase !== 'ready'} requireCustom error={errors.university || errors.unlisted_name} hint="Search by school name or abbreviation. Choose an unlisted school to request its addition." />
             {catalog.phase === 'loading' && <p className="student-field-hint" role="status">Loading the school directory…</p>}
-            {['preview', 'unavailable'].includes(catalog.phase) && <div className="student-account-notice" role="status"><p>{catalog.phase === 'preview' ? `School directory preview: search ${catalog.schools.length.toLocaleString()} universities. Account creation needs the approved live directory.` : 'The school directory is unavailable. Please try again.'}</p><button type="button" className="booking-text-button" onClick={() => { setCatalog({ phase: 'loading', schools: [] }); setReload((value) => value + 1) }}>Retry school directory</button></div>}
-            {catalog.phase === 'ready' && !catalog.schools.length && <p className="student-field-hint">No schools are available for registration yet.</p>}
+            {catalog.phase === 'unavailable' && <div className="student-account-notice" role="status"><p>The approved school directory is unavailable. Please try again.</p><button type="button" className="booking-text-button" onClick={() => { change('university', ''); setCatalog({ phase: 'loading', schools: [] }); setReload((value) => value + 1) }}>Retry school directory</button></div>}
+            {catalog.phase === 'ready' && !catalog.schools.length && <p className="student-field-hint" role="status">No approved schools are available yet.</p>}
           </div>
           {missingSchool ? <div className="student-field"><label htmlFor={`${id}-country`}>School country</label><input {...props('country')} maxLength={80} required autoComplete="country-name" placeholder="For example, United States" />{fieldError('country')}</div> : <p className="student-field-hint">If your school is missing, choose “My school isn’t listed” in the search results to request its addition.</p>}
           <div className="student-field"><label htmlFor={`${id}-email`}>{missingSchool ? 'Email for follow-up' : 'School email address'}</label><input {...props('email')} type="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} maxLength={254} required placeholder={missingSchool ? 'Where we can contact you' : 'Your school-issued email'} /><p className="student-field-hint">{missingSchool ? 'A school request does not create an account. You will need an approved school email when you register.' : 'You’ll use this address to sign in. Your email address is not shown on tutor cards.'}</p>{fieldError('email')}</div>
@@ -125,7 +125,7 @@ export default function CreateAccount({ signInHref, onSignIn, headingRef }) {
           </>}
         </fieldset> : <div className="student-review"><dl>{[['Name', `${values.first_name.trim()} ${values.last_name.trim()}`], ['School', school?.name], ['School email', values.email.trim()], ['Year of study', studentYears.find((year) => year.value === values.student_year)?.label || 'Not added'], ['Eligibility', 'Currently enrolled · 18 or older'], ['Password', 'Set; never shown here']].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><p className="student-account-notice">Your school will be linked to your student account after email verification. The school filter and tutor application will use that saved school.</p></div>}
         <div className="student-form-actions">{stage === 'review' && <button className="application-secondary" type="button" disabled={busy} onClick={() => setStage('details')}>Edit details</button>}<button className="application-primary" type="submit" disabled={busy || (!missingSchool && stage === 'review' && catalog.phase !== 'ready')}>{busy ? missingSchool ? 'Sending school request…' : 'Creating your account…' : missingSchool ? 'Request school addition' : stage === 'details' ? 'Review account' : 'Create student account'}</button></div>
-        {stage === 'review' && catalog.phase !== 'ready' && <p className="student-field-hint">This is a form preview. Connect the live school directory before creating an account.</p>}
+        {stage === 'review' && catalog.phase !== 'ready' && <p className="student-field-hint">Choose a school from the approved directory before continuing.</p>}
       </form>}
       <p className="student-account-switch">Already have an account? <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink></p>
     </div>

@@ -3,7 +3,7 @@ import { getSchoolName, schoolNameLimit, unlistedSchoolId } from '../utils/schoo
 import { schoolLocation, searchSchoolSuggestions } from '../utils/schoolSuggestions.js'
 import './SchoolSelector.css'
 
-function SchoolSelector({ id: suppliedId, label = 'School or university', schools, value, customName = '', onChange, onCustomChange, optional = true, allowUnlisted = true, requireCustom = false, error, compact = false, hint }) {
+function SchoolSelector({ id: suppliedId, label = 'School or university', schools, value, customName = '', onChange, onCustomChange, optional = true, allowUnlisted = true, requireCustom = false, disabled = false, error, compact = false, hint }) {
   const generatedId = useId()
   const id = suppliedId || generatedId
   const [open, setOpen] = useState(false)
@@ -43,6 +43,7 @@ function SchoolSelector({ id: suppliedId, label = 'School or university', school
   }
 
   function choose(option) {
+    if (disabled) return
     onChange(option.id)
     closePicker()
     if (option.id === unlistedSchoolId) requestAnimationFrame(() => customRef.current?.focus())
@@ -75,6 +76,7 @@ function SchoolSelector({ id: suppliedId, label = 'School or university', school
           id={id}
           ref={inputRef}
           type="text"
+          disabled={disabled}
           role="combobox"
           aria-expanded={open}
           aria-controls={`${id}-list`}
@@ -91,7 +93,7 @@ function SchoolSelector({ id: suppliedId, label = 'School or university', school
           onChange={(event) => { setQuery(event.target.value); setActiveIndex(-1); setOpen(true) }}
           onKeyDown={handleKeyDown}
         />
-        <button type="button" tabIndex={-1} aria-label={`${open ? 'Close' : 'Show'} school list`} aria-controls={`${id}-list`} aria-expanded={open} onPointerDown={(event) => event.preventDefault()} onClick={() => { if (open) closePicker(); else { openPicker(); inputRef.current?.focus() } }}>
+        <button type="button" disabled={disabled} tabIndex={-1} aria-label={`${open ? 'Close' : 'Show'} school list`} aria-controls={`${id}-list`} aria-expanded={open} onPointerDown={(event) => event.preventDefault()} onClick={() => { if (open) closePicker(); else { openPicker(); inputRef.current?.focus() } }}>
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={open ? 'm5 12 5-5 5 5' : 'm5 8 5 5 5-5'} /></svg>
         </button>
       </div>

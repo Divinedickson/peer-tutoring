@@ -51,11 +51,20 @@ class UniversityEmailDomain(models.Model):
 
 
 class UniversityMembership(models.Model):
+    class StudentYear(models.TextChoices):
+        FIRST = "first-year", "First year"
+        SOPHOMORE = "sophomore", "Second year"
+        JUNIOR = "junior", "Third year"
+        SENIOR = "senior", "Fourth year or above"
+        GRADUATE = "graduate", "Graduate student"
+        OTHER = "other", "Another current-student year"
+
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
                                 related_name="university_membership")
     university = models.ForeignKey(University, on_delete=models.PROTECT, related_name="memberships")
     university_email = models.EmailField(max_length=254)
     email_verified = models.BooleanField(default=False)
+    student_year = models.CharField(max_length=16, choices=StudentYear.choices, blank=True, default="")
     verified_at = models.DateTimeField(null=True, blank=True)
     current_student_confirmed = models.BooleanField(default=False)
     age_18_or_older_confirmed = models.BooleanField(default=False)

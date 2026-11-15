@@ -109,7 +109,7 @@ test('timeouts abort the network request', async () => {
   await assert.rejects(api.createSession(7, {}), { code: 'unavailable' })
 })
 
-const liveSession = { id: 21, course_code: 'TEST101', course_title: 'Test course', topic: 'Practice',
+const liveSession = { id: 21, tutor: 9, course: 12, university: 1, course_code: 'TEST101', course_title: 'Test course', topic: 'Practice',
   tutor_name: 'Test tutor', university_name: 'Test university', start_at: '2020-01-01T15:00:00Z',
   end_at: '2020-01-01T16:00:00Z', session_type: 'group', capacity: 4 }
 

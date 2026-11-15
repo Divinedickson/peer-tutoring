@@ -11,7 +11,7 @@ from .models import University, UniversityEmailDomain, UniversityMembership
 
 User = get_user_model()
 RESPONSE_FIELDS = {
-    "id", "university", "university_email", "email_verified", "verified_at",
+    "id", "university", "university_email", "email_verified", "verified_at", "student_year",
     "current_student_confirmed", "age_18_or_older_confirmed",
     "eligibility_confirmed_at", "created_at", "updated_at",
 }

@@ -72,6 +72,10 @@ SIMPLE_JWT = {
 }
 EMAIL_VERIFICATION_TIMEOUT_SECONDS = 86400
 UNIVERSITY_EMAIL_VERIFICATION_TIMEOUT_SECONDS = 86400
+STUDENT_EMAIL_VERIFICATION_TIMEOUT_SECONDS = 86400
+STUDENT_RESEND_COOLDOWN_SECONDS = 60
+# Trusted link origin, never derived from request Host. Set for deployment.
+FRONTEND_ORIGIN = os.environ.get("FRONTEND_ORIGIN", "http://localhost:5173")
 
 # Local development: messages appear in the server console, not real inboxes.
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
