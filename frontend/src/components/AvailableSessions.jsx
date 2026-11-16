@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import TutorRating from './TutorRating.jsx'
 import AppLink from './AppLink.jsx'
 import { authClient } from '../services/authClient.js'
 import { createSessionBrowser } from '../services/sessionBrowser.js'
@@ -75,6 +76,7 @@ export function SessionAvailability({ sessions, grouped, query = '', timeZone, b
   }
   return <div className={grouped ? 'tutor-card-grid' : 'live-session-list'} aria-busy={busy}>{grouped ? groupSessionsByTutor(visibleSessions).map((tutor) => <section key={tutor.id} className="student-account-card live-tutor-card" aria-labelledby={`live-tutor-${tutor.id}`}>
     <h2 id={`live-tutor-${tutor.id}`}>{tutor.name}</h2>
+    <TutorRating average={tutor.ratingAverage} count={tutor.ratingCount} />
     <ul className="live-tutor-courses" aria-label="Courses with available sessions">{tutor.courses.map((course) => <li key={course.id}>{course.code} - {course.title} ({course.university})</li>)}</ul>
     {tutor.sessions.map((session) => sessionCard(session, true))}
   </section>) : sessions.map((session) => sessionCard(session))}</div>

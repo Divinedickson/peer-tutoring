@@ -66,6 +66,15 @@ class SessionBrowseSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class SessionDiscoverySerializer(SessionBrowseSerializer):
+    tutor_rating_average = serializers.FloatField(read_only=True, allow_null=True)
+    tutor_rating_count = serializers.IntegerField(read_only=True)
+
+    class Meta(SessionBrowseSerializer.Meta):
+        fields = SessionBrowseSerializer.Meta.fields + ("tutor_rating_average", "tutor_rating_count")
+        read_only_fields = fields
+
+
 class SessionOwnerSerializer(SessionBrowseSerializer):
     class Meta(SessionBrowseSerializer.Meta):
         fields = SessionBrowseSerializer.Meta.fields + ("meeting_url", "created_at", "updated_at", "cancellation_reason", "cancelled_at")

@@ -1,5 +1,6 @@
 import { authClient } from './authClient.js'
 import { readAttendance, readAttendees } from './attendance.js'
+import { readRating, readTutorRating } from './ratings.js'
 import { usableMeetingUrl } from '../utils/meetingLink.js'
 
 export class TutoringApiError extends Error {
@@ -10,7 +11,7 @@ export class TutoringApiError extends Error {
   }
 }
 
-const inputFields = ['course', 'topic', 'description', 'start_at', 'end_at', 'meeting_url', 'session_type', 'session', 'reason', 'grade', 'supporting_explanation']
+const inputFields = ['course', 'topic', 'description', 'start_at', 'end_at', 'meeting_url', 'session_type', 'session', 'reason', 'grade', 'supporting_explanation', 'rating']
 const messageOf = (value) => (Array.isArray(value) ? value : [value])
   .filter((item) => typeof item === 'string').join(' ').slice(0, 600)
 
@@ -32,7 +33,9 @@ function readApplications(data) {
 export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), auth = authClient, timeoutMs = 12000 } = {}) {
   async function request(path, userId, { body, signal, base = '/api/tutoring/', query } = {}) {
     const booking = path === 'bookings'
-    const uncertain = path.endsWith('/confirm-attendance')
+    const uncertain = path.endsWith('/rating')
+      ? 'Could not confirm whether your rating was saved. Refresh booking history before retrying.'
+      : path.endsWith('/confirm-attendance')
       ? 'Could not confirm whether attendance was saved. Refresh your history before retrying.'
       : path === 'applications'
       ? 'Could not confirm whether your application was saved. Refresh your applications before retrying. Your values are retained; the request will not be sent again automatically.'
@@ -91,6 +94,17 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
     }
   }
   return {
+    rateBooking: async (userId, bookingId, rating, signal) => {
+      if (!Number.isSafeInteger(bookingId) || bookingId <= 0 || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+        throw new TutoringApiError('validation', 'Choose a booking and a star rating from 1 to 5.')
+      }
+      const data = await request(`bookings/${bookingId}/rating`, userId, { body: { rating }, signal })
+      const saved = readRating(data, true)
+      if (data.id !== bookingId || saved.rating !== rating || saved.can_rate) {
+        throw new TutoringApiError('contract', 'Could not confirm the saved rating. Refresh booking history.')
+      }
+      return { id: data.id, ...saved }
+    },
     confirmAttendance: async (userId, bookingId, signal) => {
       if (!Number.isSafeInteger(bookingId) || bookingId <= 0) throw new TutoringApiError('validation', 'Choose a valid booking.')
       const data = await request(`bookings/${bookingId}/confirm-attendance`, userId, { body: {}, signal })
@@ -180,7 +194,7 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       // from time/preview data; only use the URL supplied in this GET.
       // Fail closed if a cancelled record unexpectedly includes a stale URL.
       return data.map(({ id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, meeting_url, ...attendance }) => {
-        const booking = { id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, ...readAttendance(attendance) }
+        const booking = { id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, ...readAttendance(attendance), ...readRating(attendance) }
         if (status === 'confirmed' && session_status === 'scheduled' && usableMeetingUrl(meeting_url)) booking.meeting_url = meeting_url
         return booking
       })
@@ -197,8 +211,8 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       }
       // Keep live cards limited to public server fields. Capacity is not a
       // remaining-seat count; availability/cutoffs are decided by Django.
-      return data.map(({ id, tutor, course, university, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type }) =>
-        ({ id, tutor, course, university, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type }))
+      return data.map(({ id, tutor, course, university, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type, ...ratings }) =>
+        ({ id, tutor, course, university, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type, ...readTutorRating(ratings) }))
     },
     bookSession: async (userId, sessionId, signal) => {
       if (!Number.isSafeInteger(sessionId) || sessionId <= 0) throw new TutoringApiError('validation', 'Choose a valid session.')

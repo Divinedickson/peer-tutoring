@@ -22,7 +22,8 @@ from .tests import TutoringFixture
 User = get_user_model()
 PUBLIC_BOOKING_FIELDS = {"id", "session", "status", "session_status", "course", "course_code", "course_title",
     "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at", "session_type", "capacity",
-    "student_attendance_confirmed_at", "tutor_attendance_confirmed_at", "attendance_confirmed", "can_confirm_attendance"}
+    "student_attendance_confirmed_at", "tutor_attendance_confirmed_at", "attendance_confirmed", "can_confirm_attendance",
+    "rating", "rated_at", "can_rate"}
 
 
 class BookingTests(TutoringFixture):

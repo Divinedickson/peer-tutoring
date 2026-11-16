@@ -14,6 +14,10 @@ export function groupSessionsByTutor(sessions) {
     let tutor = tutors.get(session.tutor)
     if (!tutor) {
       tutor = { id: session.tutor, name: session.tutor_name, courses: [], sessions: [] }
+      if (session.tutor_rating_count !== undefined) {
+        tutor.ratingAverage = session.tutor_rating_average
+        tutor.ratingCount = session.tutor_rating_count
+      }
       tutors.set(tutor.id, tutor)
     }
     if (!tutor.courses.some((course) => course.id === session.course)) {

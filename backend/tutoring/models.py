@@ -155,6 +155,8 @@ class Booking(models.Model):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     student_attendance_confirmed_at = models.DateTimeField(null=True, blank=True)
     tutor_attendance_confirmed_at = models.DateTimeField(null=True, blank=True)
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    rated_at = models.DateTimeField(null=True, blank=True)
 
     @property
     def attendance_confirmed(self):
@@ -164,6 +166,8 @@ class Booking(models.Model):
         ordering = ("-created_at", "-pk")
         constraints = [
             models.CheckConstraint(condition=models.Q(status__in=("confirmed", "cancelled")), name="valid_booking_status"),
+            models.CheckConstraint(condition=models.Q(rating__isnull=True) | models.Q(rating__gte=1, rating__lte=5), name="booking_rating_1_to_5"),
+            models.UniqueConstraint(fields=("student", "session"), condition=models.Q(rating__isnull=False), name="one_rating_per_student_session"),
             models.UniqueConstraint(fields=("student", "session"), condition=models.Q(status="confirmed"), name="one_confirmed_booking_per_student_session"),
         ]
 

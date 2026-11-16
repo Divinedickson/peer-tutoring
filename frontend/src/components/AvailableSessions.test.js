@@ -18,7 +18,18 @@ test('grouped session UI renders server courses/times and booking actions withou
     assert.match(html, /10:00/)
     assert.match(html, /11:00/)
     assert.equal((html.match(/>Book session</g) || []).length, 2)
-    assert.doesNotMatch(html, /private-meeting|rating|language|18 tutors|href=/i)
+    assert.doesNotMatch(html, /private-meeting|language|18 tutors|href=/i)
+    assert.match(html, /Ratings unavailable/)
+    const rated = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [
+      { ...first, tutor_rating_average: 4.5, tutor_rating_count: 2 },
+      { ...first, id: 22, tutor_rating_average: 4.5, tutor_rating_count: 2 },
+    ] }))
+    assert.equal((rated.match(/4.5\/5 stars/g) || []).length, 1)
+    assert.match(rated, /2 ratings/)
+    const unrated = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [
+      { ...first, tutor_rating_average: null, tutor_rating_count: 0 },
+    ] }))
+    assert.match(unrated, /No ratings yet\./)
     const booked = renderToStaticMarkup(createElement(SessionAvailability, { ...props, confirmed: { 21: 31 } }))
     assert.match(booked, /disabled="" aria-label="Booked Exam practice"/)
     assert.match(booked, /Booked - ID 31/)

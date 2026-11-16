@@ -2,7 +2,7 @@ from django.urls import path
 
 from .views import ApplicationView, CourseListView
 from .session_views import SessionView, MySessionView, CancelSessionView
-from .booking_views import BookingView, MyBookingView, CancelBookingView, ConfirmAttendanceView
+from .booking_views import BookingView, MyBookingView, CancelBookingView, ConfirmAttendanceView, RateBookingView
 
 app_name = "tutoring"
 urlpatterns = [
@@ -10,6 +10,7 @@ urlpatterns = [
     path("bookings/mine/", MyBookingView.as_view(), name="bookings-mine"),
     path("bookings/<int:booking_id>/cancel/", CancelBookingView.as_view(), name="booking-cancel"),
     path("bookings/<int:booking_id>/confirm-attendance/", ConfirmAttendanceView.as_view(), name="booking-confirm-attendance"),
+    path("bookings/<int:booking_id>/rating/", RateBookingView.as_view(), name="booking-rating"),
     path("sessions/", SessionView.as_view(), name="sessions"),
     path("sessions/mine/", MySessionView.as_view(), name="sessions-mine"),
     path("sessions/<int:session_id>/cancel/", CancelSessionView.as_view(), name="session-cancel"),

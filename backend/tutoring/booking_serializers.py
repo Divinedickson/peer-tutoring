@@ -1,11 +1,13 @@
 from collections.abc import Mapping
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils import timezone
 from rest_framework import serializers
 
 from .bookings import create_booking
 from .attendance_serializers import AttendanceSerializer
 from .models import Booking, Course, TutoringSession
+from .ratings import rating_eligible
 
 
 class BookingSubmissionSerializer(serializers.Serializer):
@@ -29,6 +31,13 @@ class BookingSubmissionSerializer(serializers.Serializer):
 
 
 class BookingHistorySerializer(AttendanceSerializer):
+    can_rate = serializers.SerializerMethodField()
+
+    def get_can_rate(self, obj):
+        request = self.context.get("request")
+        return bool(request and request.user.pk == obj.student_id
+                    and not obj.session_already_rated and rating_eligible(obj, timezone.now()))
+
     session_status = serializers.CharField(source="session.status", read_only=True)
     session_type = serializers.CharField(source="session.session_type", read_only=True)
     capacity = serializers.IntegerField(source="session.capacity", read_only=True)
@@ -56,5 +65,5 @@ class BookingHistorySerializer(AttendanceSerializer):
         model = Booking
         fields = ("id", "session", "status", "session_status", "course", "course_code", "course_title",
                   "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at", "meeting_url",
-                  "session_type", "capacity") + AttendanceSerializer.Meta.fields[1:]
+                  "session_type", "capacity", "rating", "rated_at", "can_rate") + AttendanceSerializer.Meta.fields[1:]
         read_only_fields = fields

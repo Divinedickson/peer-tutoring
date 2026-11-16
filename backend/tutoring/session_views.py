@@ -8,10 +8,11 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Prefetch
 
 from .models import Booking, TutoringSession
-from .session_serializers import SessionBrowseSerializer, SessionHistorySerializer, SessionOwnerSerializer, SessionSubmissionSerializer
+from .session_serializers import SessionDiscoverySerializer, SessionHistorySerializer, SessionOwnerSerializer, SessionSubmissionSerializer
 from .session_history import tutor_session_history
 from .sessions import browsable_sessions, cancel_tutoring_session
 from .views import TutoringView, UniversityEligible
+from .ratings import with_tutor_ratings
 
 
 class SessionView(TutoringView):
@@ -19,12 +20,12 @@ class SessionView(TutoringView):
     http_method_names = ["get", "post"]
 
     def get(self, request):
-        sessions = browsable_sessions()
+        sessions = with_tutor_ratings(browsable_sessions())
         for parameter, field in (("course", "course_id"), ("university", "course__university_id")):
             if parameter in request.query_params:
                 value = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(request.query_params[parameter])
                 sessions = sessions.filter(**{field: value})
-        return Response(SessionBrowseSerializer(sessions, many=True).data)
+        return Response(SessionDiscoverySerializer(sessions, many=True).data)
 
     def post(self, request):
         serializer = SessionSubmissionSerializer(data=request.data, context={"request": request})

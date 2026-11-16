@@ -11,12 +11,19 @@ from .sessions import valid_tutor_sessions
 from .views import TutoringView
 from .attendance import confirm_attendance
 from .attendance_serializers import AttendanceSerializer
+from .ratings import submit_rating
+from .rating_serializers import RatingSubmissionSerializer
 
 
 def booking_history(user):
     return Booking.objects.filter(student=user).select_related(
         "session__course", "session__tutor",
-    ).annotate(tutor_access=Exists(valid_tutor_sessions().filter(pk=OuterRef("session_id"))))
+    ).annotate(
+        tutor_access=Exists(valid_tutor_sessions().filter(pk=OuterRef("session_id"))),
+        session_already_rated=Exists(Booking.objects.filter(
+            student_id=OuterRef("student_id"), session_id=OuterRef("session_id"), rating__isnull=False,
+        )),
+    )
 
 
 def response_context(request):
@@ -77,3 +84,19 @@ class ConfirmAttendanceView(TutoringView):
         except DjangoValidationError as error:
             raise ValidationError({"detail": error.messages}) from None
         return Response(AttendanceSerializer(booking, context={"request": request}).data)
+
+
+class RateBookingView(TutoringView):
+    http_method_names = ["post"]
+
+    def post(self, request, booking_id):
+        serializer = RatingSubmissionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            booking = submit_rating(request.user, booking_id, serializer.validated_data["rating"])
+        except Booking.DoesNotExist:
+            raise NotFound("Booking not found.") from None
+        except DjangoValidationError as error:
+            raise ValidationError({"detail": error.messages}) from None
+        result = booking_history(request.user).get(pk=booking.pk)
+        return Response(BookingHistorySerializer(result, context=response_context(request)).data)

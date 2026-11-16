@@ -1,12 +1,14 @@
 // Shared account-scoped orchestration for the two live history screens.
 // Only a confirmed POST triggers the reload; displayed statuses never change
 // optimistically. No cancelled/expired records are filtered out of history.
-export function createCancellableHistory({ userId, recordsKey, read, cancel, cancellationError, confirmAttendance, attendanceRecords = (records) => records }) {
+export function createCancellableHistory({ userId, recordsKey, read, cancel, cancellationError, confirmAttendance, rateBooking, attendanceRecords = (records) => records }) {
   const initial = () => ({ phase: 'loading', [recordsKey]: [], error: null,
-    pendingCancellation: null, lastCancellation: null, pendingAttendance: null, lastAttendance: null })
+    pendingCancellation: null, lastCancellation: null, pendingAttendance: null, lastAttendance: null,
+    pendingRating: null, lastRating: null })
   let snapshot = initial()
   let active = false, loading = null, submitting = null
   const listeners = new Set()
+  const busy = () => snapshot.pendingCancellation !== null || snapshot.pendingAttendance !== null || snapshot.pendingRating !== null
   function update(patch) {
     snapshot = { ...snapshot, ...patch }
     listeners.forEach((listener) => listener())
@@ -27,7 +29,7 @@ export function createCancellableHistory({ userId, recordsKey, read, cancel, can
     getSnapshot: () => snapshot,
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
     start: () => { active = true; return load() },
-    refresh: () => active && snapshot.pendingCancellation === null && snapshot.pendingAttendance === null ? load() : Promise.resolve(),
+    refresh: () => active && !busy() ? load() : Promise.resolve(),
     stop: () => {
       active = false
       loading?.abort()
@@ -35,7 +37,7 @@ export function createCancellableHistory({ userId, recordsKey, read, cancel, can
       update(initial())
     },
     cancel: async (id, reason) => {
-      if (!active || snapshot.phase !== 'ready' || snapshot.pendingCancellation !== null || snapshot.pendingAttendance !== null) return false
+      if (!active || snapshot.phase !== 'ready' || busy()) return false
       const record = snapshot[recordsKey].find((item) => item.id === id)
       if (!record) return false
       const invalid = cancellationError(record, reason)
@@ -58,8 +60,28 @@ export function createCancellableHistory({ userId, recordsKey, read, cancel, can
         if (active && !controller.signal.aborted) update({ pendingCancellation: null })
       }
     },
+    rate: async (id, rating) => {
+      if (!active || snapshot.phase !== 'ready' || busy()) return false
+      const record = snapshot[recordsKey].find((item) => item.id === id)
+      if (!record?.can_rate || !rateBooking || !Number.isInteger(rating) || rating < 1 || rating > 5) return false
+      const controller = new AbortController()
+      submitting = controller
+      update({ pendingRating: id, lastRating: null, error: null })
+      try {
+        const result = await rateBooking(userId, id, rating, controller.signal)
+        if (!active || controller.signal.aborted) return false
+        update({ lastRating: result })
+        await load()
+        return true
+      } catch (error) {
+        if (active && !controller.signal.aborted) update({ error })
+        return false
+      } finally {
+        if (active && !controller.signal.aborted) update({ pendingRating: null })
+      }
+    },
     confirmAttendance: async (id) => {
-      if (!active || snapshot.phase !== 'ready' || snapshot.pendingCancellation !== null || snapshot.pendingAttendance !== null) return false
+      if (!active || snapshot.phase !== 'ready' || busy()) return false
       const record = attendanceRecords(snapshot[recordsKey]).find((item) => item.id === id)
       if (!record?.can_confirm_attendance || !confirmAttendance) return false
       const controller = new AbortController()

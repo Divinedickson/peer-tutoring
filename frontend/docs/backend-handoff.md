@@ -298,7 +298,7 @@ Reproduction steps and remaining browser checks:
 
 1. With Django and Vite running, sign in as the approved TEST101 tutor. Create a fresh session starting in the future, using a valid 30-90 minute interval, existing schedule gaps/limits, and a valid-format meeting URL. Confirm its saved session ID.
 2. Sign in as a different verified, eligible student, preferably in a separate browser profile. Open **Find a Tutor** or `/tutors`. Expect that tutor's real name and TEST101 session with browser-local times, grouped under one tutor card. Multiple returned sessions for the same tutor share that card.
-3. Verify the 18 sample profiles, ratings, languages, preview search/filter controls, and profile popups are absent. Refresh the browser to confirm sign-in restoration reloads live availability. Find a Tutor should agree with Available sessions.
+3. Verify the 18 sample profiles, sample ratings, languages, preview search/filter controls, and profile popups are absent. Live tutor star averages/counts are now supplied by Django (see Student star ratings below). Refresh the browser to confirm sign-in restoration reloads live availability. Find a Tutor should agree with Available sessions.
 4. Book the fresh session once. Expect a real booking ID and confirmed status, followed by refreshed availability. A filled one-on-one session disappears; a group may remain for other students. Follow **View My Bookings** for the saved booking and any server-authorized Join meeting link.
 5. Sign out and confirm only the sign-in prompt remains. If no bookable sessions exist, expect the explicit empty state rather than sample fallback. Sign-out, empty-state, eligibility/error/retry/account-switch behavior, multiple-session grouping, and meeting-link access from this fresh booking remain additional live checks; the successful discovery/booking/history results above are user-confirmed.
 
@@ -308,7 +308,7 @@ My Bookings now shows each booking's student/tutor confirmation timestamps and w
 
 Both screens POST an empty object to `/api/tutoring/bookings/<booking_id>/confirm-attendance/`. Django derives the caller's side, requires a confirmed booking on a non-cancelled session whose `end_at` has passed, and records the server timestamp. Repeats preserve the first timestamp. Both timestamps together mean attendance is confirmed. Current JWT/account authentication still applies; later university eligibility or approval changes do not prevent participants confirming their historical attendance. Missing/other users' bookings return 404; early or cancelled confirmations return 400. Clients cannot supply a side or timestamp.
 
-The existing auth client and account-scoped history controller handle submission, errors, duplicate clicks, stale replies and history reload. The UI uses Django's `can_confirm_attendance` flag instead of deciding eligibility from the browser clock. Refresh history after the end time if the page was already open. No timestamp is shown optimistically; an older server response without attendance fields offers no action. Confirmation does not change session/booking status or meeting access. Reviews remain separate future work.
+The existing auth client and account-scoped history controller handle submission, errors, duplicate clicks, stale replies and history reload. The UI uses Django's `can_confirm_attendance` flag instead of deciding eligibility from the browser clock. Refresh history after the end time if the page was already open. No timestamp is shown optimistically; an older server response without attendance fields offers no action. Confirmation does not change session/booking status or meeting access. Star ratings are implemented below; text reviews remain future work.
 
 Migration `tutoring.0006_booking_student_attendance_confirmed_at_and_more` adds two nullable timestamps to existing bookings, initially unconfirmed. It was generated/reviewed but not applied to development. See `docs/setup_commands.txt` for actual checks.
 
@@ -325,6 +325,33 @@ Reproduction steps and remaining browser checks:
 5. For a different booking, reverse the order. For groups, confirm each student's booking separately and verify other bookings remain pending. Before end time and on cancelled records, there should be no confirmation action. An unrelated account must not see the attendee list or confirm either side. Repeat POST/idempotency is covered by automated tests; the UI hides the action once that side is saved.
 
 Only the attendance outcome for TEST101 session 8, booking 6 is confirmed here. Confirmation order, timestamp persistence, repeat requests, group independence and rejection/privacy checks remain pending as manual checks. Earlier user-confirmed booking/cancellation flows remain preserved.
+
+### Student star ratings
+
+My Bookings now offers a 1–5 star rating when Django returns `can_rate: true`. It sends only `{ "rating": 4 }` to authenticated `POST /api/tutoring/bookings/<booking_id>/rating/`. Django requires the booked student, a confirmed booking, a non-cancelled session at or beyond `end_at`, and both attendance timestamps on that student's own booking. Tutor/staff/other-student requests cannot rate someone else's booking (404). Ineligible and duplicate submissions return controlled 400 errors. Current JWT/account checks apply; later university eligibility changes do not prevent rating a qualifying historical booking.
+
+`Booking.rating` and `rated_at` store the stars and server save time. The database checks the 1–5 range and enforces one non-null rating per student/session, even across cancelled/replacement booking records. The transaction uses the existing course → users in sorted ID order → session → booking locks, rechecks eligibility, and catches uniqueness races outside an inner atomic block. Duplicate requests do not overwrite a saved rating or time. Group students qualify and rate independently. Saved feedback remains historical if a booking is subsequently cancelled; rating edits, deletion, text reviews and moderation are not part of this version.
+
+The success response and `GET /api/tutoring/bookings/mine/` include `rating`, `rated_at`, and `can_rate`. React reloads history after a confirmed save, retains values on errors, prevents duplicate writes, and clears/ignores account-specific work on sign-out or account changes. Saved stars appear after browser refresh. Older responses without rating fields offer no rating action.
+
+Available-session discovery now includes `tutor_rating_average` and `tutor_rating_count`. Django aggregates all saved ratings across that tutor's courses and sessions using database subqueries; the available sessions' seat counts are not multiplied. Find a Tutor shows one aggregate per numeric tutor ID, rounded to one decimal for display, or **No ratings yet.** for a known zero count. Course search does not recalculate the average from visible sessions. Missing rating data is shown as unavailable rather than inventing feedback. Meeting links and private attendee lists remain outside discovery.
+
+At implementation, migration `tutoring.0007_booking_rated_at_booking_rating_and_more` was generated and reviewed but left for local application. The implementation-time `migrate --plan` listed only this migration. System and migration-drift checks passed. Full backend suite: **334 passed**; final focused rating suite: **12 passed**, including the subsequently added one-on-one/lost-university-eligibility case. Frontend: **231 passed**, production build and `git diff --check` passed. Lint retains the three existing errors and three warnings documented above; no new findings.
+
+Previously user-confirmed browser outcomes remain: attendance confirmation worked for **TEST101 session 8, booking 6**, and the tutor opened the meeting from **Join meeting** on My Sessions.
+
+User-confirmed star-rating browser results:
+
+- The rating for **TEST101 session 8, booking 6** persisted after refreshing **My Bookings**.
+- **Find a Tutor** showed the tutor's updated average and rating count.
+
+Reproduction steps and remaining browser checks follow. Only the two rating outcomes above are confirmed; duplicate-form hiding, zero-rating display, ownership rejection, pending-attendance restrictions, and group independence remain pending as manual checks.
+
+1. From `backend/`, apply the reviewed migration locally with `pipenv run python manage.py migrate`, then restart Django; keep Vite running.
+2. Sign in as the student who owns **TEST101 booking 6**. Open My Bookings and refresh. If that booking remains confirmed, its session is not cancelled and has ended, and both attendance confirmations are saved, the star form should appear. Otherwise use a fresh qualifying completed booking; do not reset the demo records.
+3. Select a star value and submit once. Expect the saved stars on booking 6, then refresh the browser to confirm persistence and that no second submission form is shown.
+4. Give the same tutor a fresh bookable TEST101 session using Create session. As an eligible student, refresh Find a Tutor and search TEST101. Expect the tutor's actual average and rating count; the count covers all saved ratings, not just this course or visible sessions. With only this first rating, the count is one and the average equals the selected value. A tutor without submitted ratings shows No ratings yet.
+5. Additional manual checks: pending attendance hides the form; other students cannot rate booking 6; each group participant needs both of their own confirmations. Duplicate/concurrent rejection and broader aggregation cases remain automated coverage; the updated average/count display is user-confirmed above.
 
 ## 1. Student-only registration and school verification
 
@@ -431,7 +458,7 @@ The eighth integration step above implements the existing Django contract. Appli
 - [ ] Integrate the separate Browse courses page and any future public tutor profiles with active catalog endpoints. Additional topics, category, images, tutor headshot/header, year, teaching language/level, and public profile fields need supported data/contracts before display.
 - [ ] Add live course/topic/tutor search suggestions and filters if needed, using supported server fields and counts. Old preview queries do not constrain current live tutor cards.
 - [ ] Future availability, format, duration and authenticated My school filters must match the same returned session and current account context. Do not accept a URL school ID as authenticated identity. Language, learning-level and rating filters require real supporting data first.
-- [ ] Ratings require actual review count and valid rating. A score without reviews is not feedback. Implement authorization/moderation/eligibility before accepting reviews.
+- [x] Live star averages/counts use saved, student-owned ratings after both attendance confirmations, as described above. Empty counts show No ratings yet. Text reviews, rating edits and moderation remain future work.
 - [ ] Coordinate pagination before changing the current unpaginated availability response. The live screen already has loading/error/empty states and orders by next returned session; sample school matching remains only in legacy preview behavior.
 
 ## 4. Booking and My sessions (frontend preview already built)
