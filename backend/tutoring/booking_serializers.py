@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .bookings import create_booking
+from .attendance_serializers import AttendanceSerializer
 from .models import Booking, Course, TutoringSession
 
 
@@ -27,7 +28,7 @@ class BookingSubmissionSerializer(serializers.Serializer):
             raise serializers.ValidationError({"session": "Select an available session."}) from None
 
 
-class BookingHistorySerializer(serializers.ModelSerializer):
+class BookingHistorySerializer(AttendanceSerializer):
     session_status = serializers.CharField(source="session.status", read_only=True)
     session_type = serializers.CharField(source="session.session_type", read_only=True)
     capacity = serializers.IntegerField(source="session.capacity", read_only=True)
@@ -55,5 +56,5 @@ class BookingHistorySerializer(serializers.ModelSerializer):
         model = Booking
         fields = ("id", "session", "status", "session_status", "course", "course_code", "course_title",
                   "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at", "meeting_url",
-                  "session_type", "capacity")
+                  "session_type", "capacity") + AttendanceSerializer.Meta.fields[1:]
         read_only_fields = fields

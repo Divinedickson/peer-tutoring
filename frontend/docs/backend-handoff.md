@@ -114,6 +114,18 @@ History reproduction steps (additional error/account-switch scenarios remain unv
 3. Find session **2** and confirm it displays **Expired**, matching the `expired` status from GET `/api/tutoring/sessions/mine/`. Refresh sessions to retrieve the current server result; the UI does not force that status by ID or date.
 4. Refresh the browser while on `/my-sessions`, wait for restored sign-in, and confirm the tutor's history reloads. Check sign-out/account switching clears it. My Bookings should continue to work for the student on its existing route.
 
+#### Tutor Join meeting link
+
+The authenticated owner-only `GET /api/tutoring/sessions/mine/` already returns `meeting_url` through `SessionOwnerSerializer`; the frontend now retains usable URLs. My Sessions shows **Join meeting** for scheduled sessions before `end_at`, including upcoming and in-progress sessions. It hides the link exactly at the end boundary, for cancelled/expired sessions, or when the URL is missing/invalid. A timer updates an open page at the end time and rechecks when the tab regains focus/visibility. This controls presentation, not the validity of the underlying Google Meet URL.
+
+[MeetingLink.jsx](../src/components/MeetingLink.jsx) shares the existing My Bookings styling, HTTPS/no-embedded-credentials validation, new-tab behavior and opener/referrer protection. The tutor's time restriction does not change student meeting access or either attendance confirmation flow. No backend change or new migration is needed for this link.
+
+Checks: **224 frontend tests passed**, build passed, ESLint passed for the changed JavaScript/JSX files, and `git diff --check` passed. `pipenv run python manage.py test tutoring.tests_sessions tutoring.tests_attendance --noinput` passed **42 tests** against the separate test database; its system check reported no issues. Existing negative naive-datetime cases emitted warnings. Tests cover upcoming/in-progress visibility, exactly at/after end, cancellation/expiration, missing/unsafe URLs, owner response fields, student access and attendance preservation.
+
+User-confirmed browser result: the tutor opened the meeting from **Join meeting** on My Sessions.
+
+Reproduction steps and remaining browser checks: with existing migrations applied, create a fresh future TEST101 session and open My Sessions as its tutor. Confirm Join meeting opens the supplied URL in a new tab before/during the session. A format-only placeholder does not establish a real meeting. Keep the page open through `end_at` and confirm the link disappears while history/attendance remain. Use a separate fresh session for cancellation and confirm its link disappears after cancellation. Verify the booked student's My Bookings meeting access and both attendance actions still follow their existing rules. Only opening the meeting from My Sessions is confirmed here; the additional visibility and access checks remain pending.
+
 ### Fifth integration step: student and tutor cancellation
 
 [MyBookings.jsx](../src/components/MyBookings.jsx) offers **Cancel booking** only for confirmed records. The inline confirmation identifies the booking and explains that the seat and meeting access will be released while the booking remains in history. Confirming sends POST `/api/tutoring/bookings/{id}/cancel/` with `{}` through the existing authenticated client, then reloads GET `/api/tutoring/bookings/mine/`. The cancelled record remains visible with Django's updated status and no Join meeting link. No university-eligibility gate or student time cutoff is added.
@@ -289,6 +301,30 @@ Reproduction steps and remaining browser checks:
 3. Verify the 18 sample profiles, ratings, languages, preview search/filter controls, and profile popups are absent. Refresh the browser to confirm sign-in restoration reloads live availability. Find a Tutor should agree with Available sessions.
 4. Book the fresh session once. Expect a real booking ID and confirmed status, followed by refreshed availability. A filled one-on-one session disappears; a group may remain for other students. Follow **View My Bookings** for the saved booking and any server-authorized Join meeting link.
 5. Sign out and confirm only the sign-in prompt remains. If no bookable sessions exist, expect the explicit empty state rather than sample fallback. Sign-out, empty-state, eligibility/error/retry/account-switch behavior, multiple-session grouping, and meeting-link access from this fresh booking remain additional live checks; the successful discovery/booking/history results above are user-confirmed.
+
+### Attendance confirmation in booking and tutor history
+
+My Bookings now shows each booking's student/tutor confirmation timestamps and whether the other side is pending. My Sessions privately lists the tutor's student bookings, including each group participant, with a separate confirmation action per booking. Attendee names and IDs are returned only by the authenticated tutor's `/api/tutoring/sessions/mine/` history; public availability and students' booking history do not contain other attendees. Email addresses are not part of the attendee payload.
+
+Both screens POST an empty object to `/api/tutoring/bookings/<booking_id>/confirm-attendance/`. Django derives the caller's side, requires a confirmed booking on a non-cancelled session whose `end_at` has passed, and records the server timestamp. Repeats preserve the first timestamp. Both timestamps together mean attendance is confirmed. Current JWT/account authentication still applies; later university eligibility or approval changes do not prevent participants confirming their historical attendance. Missing/other users' bookings return 404; early or cancelled confirmations return 400. Clients cannot supply a side or timestamp.
+
+The existing auth client and account-scoped history controller handle submission, errors, duplicate clicks, stale replies and history reload. The UI uses Django's `can_confirm_attendance` flag instead of deciding eligibility from the browser clock. Refresh history after the end time if the page was already open. No timestamp is shown optimistically; an older server response without attendance fields offers no action. Confirmation does not change session/booking status or meeting access. Reviews remain separate future work.
+
+Migration `tutoring.0006_booking_student_attendance_confirmed_at_and_more` adds two nullable timestamps to existing bookings, initially unconfirmed. It was generated/reviewed but not applied to development. See `docs/setup_commands.txt` for actual checks.
+
+Attendance checks: **323 backend tests passed** against the separate PostgreSQL test database; Django system and migration-drift checks passed, and `migrate --plan` lists only migration 0006. **220 frontend tests passed**, including nine new attendance contract/state/UI tests; build and `git diff --check` passed. Lint retains three existing errors (`useAppNavigation.js`, `navigation.js`, `schoolSuggestions.js`) and three existing warnings (`App.jsx`, `CreateAccount.jsx`), with no new findings.
+
+User-confirmed browser result: attendance confirmation worked for **TEST101 session 8, booking 6**.
+
+Reproduction steps and remaining browser checks:
+
+1. Apply the migration locally from `backend/` with `pipenv run python manage.py migrate` and restart Django if needed. Keep Vite running.
+2. Use a completed TEST101 session with an existing confirmed booking and a non-cancelled session. For a new test, create and book a future session normally, then wait for its end; no development record reset or fabricated confirmation is needed.
+3. As the booked student, open My Bookings, refresh, and click **Confirm attendance**. Expect the saved student timestamp and **Tutor confirmation pending**. Reload to confirm persistence.
+4. As the session's tutor in a separate browser profile, open My Sessions and refresh. Find that student booking and confirm it. Expect both confirmations; refresh the student's history to see the same result.
+5. For a different booking, reverse the order. For groups, confirm each student's booking separately and verify other bookings remain pending. Before end time and on cancelled records, there should be no confirmation action. An unrelated account must not see the attendee list or confirm either side. Repeat POST/idempotency is covered by automated tests; the UI hides the action once that side is saved.
+
+Only the attendance outcome for TEST101 session 8, booking 6 is confirmed here. Confirmation order, timestamp persistence, repeat requests, group independence and rejection/privacy checks remain pending as manual checks. Earlier user-confirmed booking/cancellation flows remain preserved.
 
 ## 1. Student-only registration and school verification
 

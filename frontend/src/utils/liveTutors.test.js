@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { groupSessionsByTutor } from './liveTutors.js'
+import { filterLiveSessions, groupSessionsByTutor } from './liveTutors.js'
 import { createTutoringApi } from '../services/tutoringApi.js'
 import { createSessionBrowser } from '../services/sessionBrowser.js'
 
@@ -9,6 +9,45 @@ const session = { id: 21, tutor: 8, tutor_name: 'Test tutor', course: 12, course
   start_at: '2027-01-01T15:00:00Z', end_at: '2027-01-01T16:00:00Z' }
 const auth = { getSnapshot: () => ({ user: { id: 7 } }), getAccessToken: async () => 'test-access' }
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status })
+
+const searchable = [
+  { ...session, tutor_name: 'Alex Rivera', course_title: 'Introduction to Biology' },
+  { ...session, id: 22, tutor_name: 'Alex Rivera', course: 13, course_code: 'MATH202', course_title: 'Calculus' },
+  { ...session, id: 23, tutor: 9, tutor_name: 'Jordan Lee', course_title: 'Introduction to Biology' },
+]
+
+test('partial tutor-name search is case-insensitive and includes all available sessions for matched tutor IDs', () => {
+  const matched = filterLiveSessions(searchable, '  rIvEr  ')
+  assert.deepEqual(matched.map((item) => item.id), [21, 22])
+  assert.equal(groupSessionsByTutor(matched)[0].courses.length, 2)
+})
+
+test('partial course-title search shows only matching sessions under each tutor', () => {
+  const matched = filterLiveSessions(searchable, '  BIOlog  ')
+  assert.deepEqual(matched.map((item) => item.id), [21, 23])
+  const groups = groupSessionsByTutor(matched)
+  assert.equal(groups.length, 2)
+  assert.ok(groups.every((group) => group.courses.length === 1 && group.sessions.length === 1))
+})
+
+test('TEST101 code search trims whitespace and accepts partial mixed-case matches', () => {
+  for (const query of [' TEST101 ', 'tEsT101', 'test10']) {
+    assert.deepEqual(filterLiveSessions(searchable, query).map((item) => item.id), [21, 23])
+  }
+})
+
+test('search with no matches stays empty and clearing or whitespace restores the live list', () => {
+  assert.deepEqual(filterLiveSessions(searchable, 'unlisted-course'), [])
+  assert.deepEqual(filterLiveSessions([], 'TEST101'), [])
+  assert.deepEqual(filterLiveSessions(searchable, ''), searchable)
+  assert.deepEqual(filterLiveSessions(searchable, '   '), searchable)
+  assert.deepEqual(searchable.map((item) => item.id), [21, 22, 23])
+})
+
+test('tutor-name matches include every session even when the same text also matches a course', () => {
+  const data = [...searchable, { ...session, id: 24, tutor: 10, tutor_name: 'Biology Tutor', course_title: 'Calculus', course_code: 'MATH202' }]
+  assert.deepEqual(filterLiveSessions(data, 'biology').map((item) => item.id), [21, 23, 24])
+})
 
 test('numeric tutor IDs group multiple courses and distinguish tutors with identical names', () => {
   const groups = groupSessionsByTutor([session, { ...session, id: 22, course: 13, course_code: 'TEST102' }, { ...session, id: 23, tutor: 9 }])

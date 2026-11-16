@@ -153,6 +153,12 @@ class Booking(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
+    student_attendance_confirmed_at = models.DateTimeField(null=True, blank=True)
+    tutor_attendance_confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def attendance_confirmed(self):
+        return self.student_attendance_confirmed_at is not None and self.tutor_attendance_confirmed_at is not None
 
     class Meta:
         ordering = ("-created_at", "-pk")

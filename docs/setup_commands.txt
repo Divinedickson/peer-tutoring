@@ -2010,3 +2010,64 @@ cancelled. Existing one-on-one and group booking windows are unchanged; the
 booking cutoff notes and remaining manual checks above still apply.
 
 No backend tests were rerun for this documentation-only update.
+
+38. ATTENDANCE CONFIRMATION (BACKEND AND REACT)
+
+Booking now stores student_attendance_confirmed_at and
+ tutor_attendance_confirmed_at (both nullable). Attendance is confirmed when both
+are set. POST /api/tutoring/bookings/<booking_id>/confirm-attendance/ accepts {}.
+Django derives the participant side, uses server time at/after end_at, and
+requires a confirmed booking on a non-cancelled session. Wrong/missing booking
+ownership returns 404; early or cancelled confirmations return controlled 400.
+Repeated successful confirmation preserves the original timestamp.
+
+Lock order: course, participant user rows in ascending ID order, session, then
+booking, inside transaction.atomic(). Checks run again after acquiring locks.
+This follows existing booking/cancellation order; concurrent confirmations do
+not overwrite either participant's first timestamp. Historical acknowledgements
+require valid JWT/account authentication but do not re-require university
+eligibility or course approval. No reviews are added.
+
+My Bookings displays the student's confirmation and pending tutor confirmation.
+My Sessions includes private per-student booking attendance, including groups.
+Only the session tutor's authenticated history receives this attendee list;
+public availability and student histories do not expose other attendees.
+The UI uses can_confirm_attendance from Django, reloads after success, blocks
+duplicate writes, and clears account-scoped state on account changes. Refresh
+history after end_at to update permission if the page was already open.
+
+Commands and actual results (from backend unless noted):
+- pipenv run python manage.py makemigrations tutoring
+  Generated tutoring.0006_booking_student_attendance_confirmed_at_and_more.
+  Reviewed: exactly two nullable DateTimeFields, no default confirmations.
+- pipenv run python manage.py test tutoring.tests_attendance --noinput
+  10 passed, including both orders, repeats, ownership, early/end boundary,
+  cancellations, group privacy, and concurrent confirmations.
+- pipenv run python manage.py test --noinput
+  Final full run: 323 passed in 85.223 seconds. Separate PostgreSQL test database
+  created/destroyed. Existing signup rollback tests intentionally log injected
+  exceptions. The group-migration fixture now restores the latest test schema;
+  its historical assertions still test migration 0005.
+- pipenv run python manage.py check: no issues.
+- pipenv run python manage.py makemigrations --check --dry-run: no changes.
+- pipenv run python manage.py migrate --plan: only tutoring.0006 pending.
+- frontend/: npm test: 220 passed (nine new attendance tests).
+- frontend/: npm run build: passed.
+- frontend/: npm run lint: three existing errors and three existing warnings;
+  no new findings. Errors: useAppNavigation.js, navigation.js,
+  schoolSuggestions.js. Warnings: App.jsx and CreateAccount.jsx.
+- git diff --check: passed.
+
+Development migration has NOT been applied. Before manual testing, the user
+can run pipenv run python manage.py migrate from backend/ and restart Django.
+Attendance browser/Insomnia checks remain pending:
+1. Use a completed TEST101 session with a confirmed booking, not cancelled.
+2. Student: My Bookings -> Refresh bookings -> Confirm attendance. Expect the
+   saved timestamp and Tutor confirmation pending. Reload to verify persistence.
+3. Tutor: My Sessions -> Refresh sessions -> find that student's booking ->
+   Confirm attendance. Expect both confirmations; refresh the student's history.
+4. Reverse the order for another booking. With a group, confirm each student
+   independently. Check early/cancelled actions are unavailable and unrelated
+   users cannot inspect attendees or confirm. Automated repeats preserve times.
+No development data was reset or populated. Root Pipfile and prior Find a Tutor
+layout/search work were preserved. No staging, commits, or pushes.

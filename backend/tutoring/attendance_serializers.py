@@ -1,0 +1,36 @@
+from django.utils import timezone
+from rest_framework import serializers
+
+from .models import Booking
+
+
+class AttendanceSerializer(serializers.ModelSerializer):
+    attendance_confirmed = serializers.BooleanField(read_only=True)
+    can_confirm_attendance = serializers.SerializerMethodField()
+
+    def get_can_confirm_attendance(self, obj):
+        request = self.context.get("request")
+        if request is None or obj.status != "confirmed" or obj.session.status == "cancelled" or timezone.now() < obj.session.end_at:
+            return False
+        if request.user.pk == obj.student_id:
+            return obj.student_attendance_confirmed_at is None
+        if request.user.pk == obj.session.tutor_id:
+            return obj.tutor_attendance_confirmed_at is None
+        return False
+
+    class Meta:
+        model = Booking
+        fields = ("id", "student_attendance_confirmed_at", "tutor_attendance_confirmed_at",
+                  "attendance_confirmed", "can_confirm_attendance")
+        read_only_fields = fields
+
+
+class TutorAttendeeSerializer(AttendanceSerializer):
+    student_name = serializers.SerializerMethodField()
+
+    def get_student_name(self, obj):
+        return obj.student.get_full_name().strip() or "Student"
+
+    class Meta(AttendanceSerializer.Meta):
+        fields = AttendanceSerializer.Meta.fields + ("student", "student_name", "status")
+        read_only_fields = fields

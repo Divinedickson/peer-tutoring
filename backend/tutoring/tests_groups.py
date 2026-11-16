@@ -306,8 +306,9 @@ class GroupConcurrencyTests(TransactionTestCase):
 class GroupMigrationTests(TransactionTestCase):
     def test_existing_sessions_and_bookings_remain_one_on_one(self):
         # MigrationExecutor operates only on Django's separate test connection.
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate([GROUP_MIGRATION]))
         executor = MigrationExecutor(connection)
+        latest_targets = executor.loader.graph.leaf_nodes()
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest_targets))
         old_target = ("tutoring", "0004_tutoringsession_cancellation_reason_and_more")
         executor.migrate([old_target])
         old_apps = executor.loader.project_state([old_target]).apps
@@ -324,4 +325,5 @@ class GroupMigrationTests(TransactionTestCase):
         MigrationExecutor(connection).migrate([GROUP_MIGRATION])
         current = TutoringSession.objects.get(pk=session.pk)
         self.assertEqual((current.session_type, current.capacity), ("one_on_one", 1))
-        self.assertEqual(Booking.objects.get(pk=booking.pk).status, "confirmed")
+        group_apps = MigrationExecutor(connection).loader.project_state([GROUP_MIGRATION]).apps
+        self.assertEqual(group_apps.get_model("tutoring", "Booking").objects.get(pk=booking.pk).status, "confirmed")

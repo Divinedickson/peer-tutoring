@@ -8,6 +8,7 @@ from rest_framework import serializers
 
 from .models import Course, TutoringSession
 from .sessions import create_tutoring_session
+from .attendance_serializers import TutorAttendeeSerializer
 from .validators import validate_google_meet_url
 
 
@@ -75,3 +76,8 @@ class SessionHistorySerializer(SessionOwnerSerializer):
     # Only the owner's history uses the derived label. Creation/cancellation
     # responses retain their stored status and existing response fields.
     status = serializers.CharField(source="history_status", read_only=True)
+    bookings = TutorAttendeeSerializer(many=True, read_only=True)
+
+    class Meta(SessionOwnerSerializer.Meta):
+        fields = SessionOwnerSerializer.Meta.fields + ("bookings",)
+        read_only_fields = fields

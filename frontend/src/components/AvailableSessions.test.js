@@ -24,6 +24,27 @@ test('grouped session UI renders server courses/times and booking actions withou
     assert.match(booked, /Booked - ID 31/)
     const empty = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [] }))
     assert.doesNotMatch(empty, /Live tutor|Book session|TEST101/)
+    const searchProps = { ...props, sessions: [first, { ...first, id: 22, course: 13, course_code: 'MATH202', course_title: 'Calculus', topic: 'Derivatives' }] }
+    const courseMatch = renderToStaticMarkup(createElement(SessionAvailability, { ...searchProps, query: ' test101 ' }))
+    assert.match(courseMatch, /TEST101/)
+    assert.doesNotMatch(courseMatch, /MATH202|Calculus|Derivatives/)
+    const nameMatch = renderToStaticMarkup(createElement(SessionAvailability, { ...searchProps, query: 'LIVE TUT' }))
+    assert.match(nameMatch, /TEST101/)
+    assert.match(nameMatch, /MATH202/)
+    const noMatch = renderToStaticMarkup(createElement(SessionAvailability, { ...searchProps, query: 'unknown-course' }))
+    assert.match(noMatch, /role="status">No tutors match/)
+    assert.doesNotMatch(noMatch, /Book session|Live tutor/)
+    // Searching Find a Tutor cannot constrain the separate Available sessions view.
+    const ungrouped = renderToStaticMarkup(createElement(SessionAvailability, { ...searchProps, grouped: false, query: 'unknown-course' }))
+    assert.match(ungrouped, /TEST101/)
+    assert.match(ungrouped, /MATH202/)
+    const { default: TutorSearch } = await server.ssrLoadModule('/src/components/TutorSearch.jsx')
+    const searchHtml = renderToStaticMarkup(createElement(TutorSearch, { value: 'TEST101', onChange: () => {}, inputRef: { current: null } }))
+    assert.match(searchHtml, /class="tutor-search-container"/)
+    assert.match(searchHtml, /class="tutor-search" role="search"/)
+    assert.match(searchHtml, /type="search"/)
+    assert.match(searchHtml, /Clear search text/)
+    assert.doesNotMatch(searchHtml, /combobox|listbox|Sample profiles|rating|language/)
   } finally {
     await server.close()
   }

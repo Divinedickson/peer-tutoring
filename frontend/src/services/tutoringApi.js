@@ -1,4 +1,6 @@
 import { authClient } from './authClient.js'
+import { readAttendance, readAttendees } from './attendance.js'
+import { usableMeetingUrl } from '../utils/meetingLink.js'
 
 export class TutoringApiError extends Error {
   constructor(code, message, fields = {}) {
@@ -30,7 +32,9 @@ function readApplications(data) {
 export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), auth = authClient, timeoutMs = 12000 } = {}) {
   async function request(path, userId, { body, signal, base = '/api/tutoring/', query } = {}) {
     const booking = path === 'bookings'
-    const uncertain = path === 'applications'
+    const uncertain = path.endsWith('/confirm-attendance')
+      ? 'Could not confirm whether attendance was saved. Refresh your history before retrying.'
+      : path === 'applications'
       ? 'Could not confirm whether your application was saved. Refresh your applications before retrying. Your values are retained; the request will not be sent again automatically.'
       : path.endsWith('/cancel')
       ? 'Could not confirm the cancellation. Refresh your history to check its current status before retrying. The request will not be sent again automatically.'
@@ -87,6 +91,16 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
     }
   }
   return {
+    confirmAttendance: async (userId, bookingId, signal) => {
+      if (!Number.isSafeInteger(bookingId) || bookingId <= 0) throw new TutoringApiError('validation', 'Choose a valid booking.')
+      const data = await request(`bookings/${bookingId}/confirm-attendance`, userId, { body: {}, signal })
+      const attendance = readAttendance(data, true)
+      if (data.id !== bookingId || attendance.can_confirm_attendance
+          || !(attendance.student_attendance_confirmed_at || attendance.tutor_attendance_confirmed_at)) {
+        throw new TutoringApiError('contract', 'Could not confirm saved attendance. Refresh your history.')
+      }
+      return { id: data.id, ...attendance }
+    },
     applicationForm: async (userId, signal) => {
       // The applications GET is the authoritative eligibility check. Membership
       // supplies the university ID; no preview/profile-derived ID is trusted.
@@ -145,8 +159,10 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       }
       // Owner history includes past, expired and cancelled records. The status
       // is authoritative; do not apply browsing filters or derive expiry here.
-      return data.map(({ id, course_code, course_title, topic, session_type, start_at, end_at, status }) =>
-        ({ id, course_code, course_title, topic, session_type, start_at, end_at, status }))
+      return data.map(({ id, course_code, course_title, topic, session_type, start_at, end_at, status, bookings, meeting_url }) =>
+        ({ id, course_code, course_title, topic, session_type, start_at, end_at, status,
+          ...(usableMeetingUrl(meeting_url) ? { meeting_url } : {}),
+          ...(bookings === undefined ? {} : { bookings: readAttendees(bookings) }) }))
     },
     myBookings: async (userId, signal) => {
       const data = await request('bookings/mine', userId, { signal })
@@ -163,14 +179,9 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       // Preserve all history and server statuses. Never infer meeting access
       // from time/preview data; only use the URL supplied in this GET.
       // Fail closed if a cancelled record unexpectedly includes a stale URL.
-      return data.map(({ id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, meeting_url }) => {
-        const booking = { id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at }
-        if (status === 'confirmed' && session_status === 'scheduled' && typeof meeting_url === 'string') {
-          try {
-            const url = new URL(meeting_url)
-            if (url.protocol === 'https:' && !url.username && !url.password) booking.meeting_url = meeting_url
-          } catch { /* An invalid link must never become an executable href. */ }
-        }
+      return data.map(({ id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, meeting_url, ...attendance }) => {
+        const booking = { id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, ...readAttendance(attendance) }
+        if (status === 'confirmed' && session_status === 'scheduled' && usableMeetingUrl(meeting_url)) booking.meeting_url = meeting_url
         return booking
       })
     },

@@ -38,7 +38,7 @@ class TutorCancellationTests(TutoringFixture):
         self.assertGreaterEqual(self.target.cancelled_at, before)
         self.assertLessEqual(self.target.cancelled_at, timezone.now())
         self.assertFalse(Booking.objects.exists())
-        self.assertEqual(self.api.get(reverse("tutoring:sessions-mine")).data, [response.data])
+        self.assertEqual(self.api.get(reverse("tutoring:sessions-mine")).data, [{**response.data, "bookings": []}])
         self.assertEqual(self.api.get(reverse("tutoring:sessions")).data, [])
 
     def test_cancels_confirmed_booking_preserves_earlier_cancelled_history(self):

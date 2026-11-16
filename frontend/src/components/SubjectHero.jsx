@@ -10,7 +10,7 @@ const pictures = [
   { art: 4, side: 'right' },
 ]
 
-function SubjectHero() {
+function SubjectHero({ headingRef }) {
   return (
     <section
       className="subject-hero"
@@ -34,7 +34,7 @@ function SubjectHero() {
 
       <div className="subject-hero-copy">
         <div className="hero-eyebrow">Peer tutoring</div>
-        <h1 id="page-title">Make it make sense.<br /><em>Learn with a peer.</em></h1>
+        <h1 id="page-title" ref={headingRef} tabIndex={-1}>Make it make sense.<br /><em>Learn with a peer.</em></h1>
         <p>College lessons. Practical questions.<br />A little guidance goes a long way.</p>
       </div>
     </section>

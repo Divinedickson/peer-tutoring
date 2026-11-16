@@ -9,6 +9,8 @@ export function createTutorSessionHistory(userId, api = tutoringApi) {
   return createCancellableHistory({
     userId, recordsKey: 'sessions',
     read: (id, signal) => api.mySessions(id, signal),
+    confirmAttendance: (id, bookingId, signal) => api.confirmAttendance(id, bookingId, signal),
+    attendanceRecords: (sessions) => sessions.flatMap((session) => session.bookings || []),
     cancel: (id, sessionId, reason, signal) => api.cancelSession(id, sessionId, reason, signal),
     cancellationError: (session, reason) => {
       if (!canCancelSession(session)) return new TutoringApiError('validation', 'Only upcoming scheduled sessions can be cancelled. Refresh your sessions for the current status.')

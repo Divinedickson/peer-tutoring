@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import AppLink from './AppLink.jsx'
 import CancellationConfirmation from './CancellationConfirmation.jsx'
+import AttendanceConfirmation from './AttendanceConfirmation.jsx'
+import MeetingLink from './MeetingLink.jsx'
 import { authClient } from '../services/authClient.js'
 import { createBookingHistory } from '../services/bookingHistory.js'
 import { formatLiveSessionTime } from '../utils/liveSessionTime.js'
@@ -33,7 +35,8 @@ export default function MyBookings({ auth, signInHref, onSignIn }) {
   return <section className="student-account-page" aria-labelledby="page-title">
     <div className="student-account-intro"><span className="booking-eyebrow">Your learning</span><h1 id="page-title" tabIndex={-1} ref={heading}>My Bookings</h1><p>Your saved bookings, including past and cancelled records. Times are shown in <strong>{timeZone}</strong>.</p></div>
     {!userId ? <div className="student-account-card student-confirmation"><p role="status">{auth.phase === 'checking' ? 'Checking your sign-in…' : 'Sign in to see your bookings.'}</p>{auth.phase !== 'checking' && <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink>}</div> : <>
-      <div className="live-session-toolbar"><p>Meeting links appear when access is available for your booking.</p><button className="application-secondary" type="button" disabled={state.phase === 'loading' || state.pendingCancellation !== null} onClick={history.refresh}>Refresh bookings</button></div>
+      <div className="live-session-toolbar"><p>Meeting links appear when access is available for your booking.</p><button className="application-secondary" type="button" disabled={state.phase === 'loading' || (state.pendingCancellation !== null || state.pendingAttendance !== null)} onClick={history.refresh}>Refresh bookings</button></div>
+      {state.lastAttendance && <p className="student-account-notice" role="status">Attendance confirmation saved for booking {state.lastAttendance.id}.</p>}
       {state.lastCancellation && <p className="student-account-notice" role="status">Booking {state.lastCancellation.id} was cancelled. It remains in your history without meeting access.</p>}
       {state.error && <div className="student-account-error" tabIndex={-1} ref={feedback} role="alert"><p>{state.error.message}</p>{Object.entries(state.error.fields || {}).map(([field, message]) => <p key={field}>{message}</p>)}{state.error.code === 'signin' && <AppLink href={signInHref} onNavigate={signInAgain}>Sign in again</AppLink>}</div>}
       {state.phase === 'loading' && <p role="status">Loading your bookings…</p>}
@@ -46,8 +49,9 @@ export default function MyBookings({ auth, signInHref, onSignIn }) {
           <div><dt>Starts ({timeZone})</dt><dd><time dateTime={booking.start_at}>{formatLiveSessionTime(booking.start_at, timeZone)}</time></dd></div>
           <div><dt>Ends ({timeZone})</dt><dd><time dateTime={booking.end_at}>{formatLiveSessionTime(booking.end_at, timeZone)}</time></dd></div>
           <div><dt>Session ID</dt><dd>{booking.session}</dd></div></dl>
-        {booking.meeting_url && <a className="application-primary" href={booking.meeting_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label="Join meeting (opens in a new tab)">Join meeting</a>}
-        {booking.status === 'confirmed' && <CancellationConfirmation kind="booking" id={booking.id} disabled={state.pendingCancellation !== null || state.error?.code === 'signin'} pending={state.pendingCancellation === booking.id} onConfirm={() => history.cancel(booking.id)} />}
+        <MeetingLink url={booking.meeting_url} />
+        <AttendanceConfirmation booking={booking} side="student" sessionStatus={booking.session_status} timeZone={timeZone} disabled={state.pendingCancellation !== null || state.pendingAttendance !== null || state.error?.code === 'signin'} pending={state.pendingAttendance === booking.id} onConfirm={() => history.confirmAttendance(booking.id)} />
+        {booking.status === 'confirmed' && <CancellationConfirmation kind="booking" id={booking.id} disabled={(state.pendingCancellation !== null || state.pendingAttendance !== null) || state.error?.code === 'signin'} pending={state.pendingCancellation === booking.id} onConfirm={() => history.cancel(booking.id)} />}
       </article>)}</div>}
     </>}
   </section>

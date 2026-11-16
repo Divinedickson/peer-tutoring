@@ -9,6 +9,8 @@ from .bookings import cancel_booking
 from .models import Booking
 from .sessions import valid_tutor_sessions
 from .views import TutoringView
+from .attendance import confirm_attendance
+from .attendance_serializers import AttendanceSerializer
 
 
 def booking_history(user):
@@ -60,3 +62,18 @@ class CancelBookingView(TutoringView):
         # Cancelled records never grant meeting access. No eligibility check is
         # needed to serialize the owner's cancellation result.
         return Response(BookingHistorySerializer(result, context={"student_eligible": False}).data)
+
+
+class ConfirmAttendanceView(TutoringView):
+    http_method_names = ["post"]
+
+    def post(self, request, booking_id):
+        if request.data != {}:
+            raise ValidationError({"detail": "Submit an empty object; your confirmation side and time are set by the server."})
+        try:
+            booking = confirm_attendance(request.user, booking_id)
+        except Booking.DoesNotExist:
+            raise NotFound("Booking not found.") from None
+        except DjangoValidationError as error:
+            raise ValidationError({"detail": error.messages}) from None
+        return Response(AttendanceSerializer(booking, context={"request": request}).data)

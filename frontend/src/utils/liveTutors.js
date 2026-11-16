@@ -1,5 +1,13 @@
 // Group only the authenticated availability response. IDs, not names, identify
 // tutors/courses; no preview profiles or inferred ratings enrich these results.
+export function filterLiveSessions(sessions, query) {
+  const term = query.trim().toLowerCase()
+  if (!term) return sessions
+  const matchingTutors = new Set(sessions.filter((session) => session.tutor_name.toLowerCase().includes(term)).map((session) => session.tutor))
+  return sessions.filter((session) => matchingTutors.has(session.tutor)
+    || session.course_title.toLowerCase().includes(term) || session.course_code.toLowerCase().includes(term))
+}
+
 export function groupSessionsByTutor(sessions) {
   const tutors = new Map()
   for (const session of sessions) {

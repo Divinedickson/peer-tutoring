@@ -3,7 +3,10 @@ import AppLink from './AppLink.jsx'
 import { authClient } from '../services/authClient.js'
 import { createSessionBrowser } from '../services/sessionBrowser.js'
 import { formatLiveSessionTime } from '../utils/liveSessionTime.js'
-import { groupSessionsByTutor } from '../utils/liveTutors.js'
+import { filterLiveSessions, groupSessionsByTutor } from '../utils/liveTutors.js'
+import SubjectHero from './SubjectHero.jsx'
+import TutorSearch from './TutorSearch.jsx'
+import './TutorResults.css'
 import './StudentAccount.css'
 import './AvailableSessions.css'
 
@@ -14,6 +17,8 @@ export default function AvailableSessions({ auth, signInHref, onSignIn, myBookin
   const [browser] = useState(() => createSessionBrowser(userId))
   const state = useSyncExternalStore(browser.subscribe, browser.getSnapshot)
   const heading = useRef(null)
+  const searchInput = useRef(null)
+  const [query, setQuery] = useState('')
   const feedback = useRef(null)
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const busy = state.pendingSession !== null
@@ -34,8 +39,8 @@ export default function AvailableSessions({ auth, signInHref, onSignIn, myBookin
     onSignIn()
   }
 
-  return <section className="student-account-page available-sessions" aria-labelledby="page-title">
-    <div className="student-account-intro"><span className="booking-eyebrow">Learn together</span><h1 id="page-title" tabIndex={-1} ref={heading}>{grouped ? 'Find a Tutor' : 'Available sessions'}</h1><p>{grouped ? 'Find tutors with sessions available to book. Choose a session below to book your place.' : 'Browse sessions offered by approved tutors and book your place.'} Times are shown in <strong>{timeZone}</strong>.</p></div>
+  return <section className={grouped ? 'live-tutor-discovery available-sessions' : 'student-account-page available-sessions'} aria-labelledby="page-title">
+    {grouped ? <><SubjectHero headingRef={heading} /><TutorSearch value={query} onChange={setQuery} inputRef={searchInput} /><div className="tutor-results-heading live-discovery-heading"><h2>Find a Tutor</h2><p>Book available sessions. Times are shown in <strong>{timeZone}</strong>.</p></div></> : <div className="student-account-intro"><span className="booking-eyebrow">Learn together</span><h1 id="page-title" tabIndex={-1} ref={heading}>Available sessions</h1><p>Browse sessions offered by approved tutors and book your place. Times are shown in <strong>{timeZone}</strong>.</p></div>}
     {!userId ? <div className="student-account-card student-confirmation"><p role="status">{auth.phase === 'checking' ? 'Checking your sign-in…' : grouped ? 'Sign in with your verified student account to find tutors and book sessions.' : 'Sign in to browse and book sessions.'}</p>{auth.phase !== 'checking' && <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink>}</div> : <>
       <div className="live-session-toolbar"><p>Availability and booking eligibility are checked by Django.</p><button className="application-secondary" type="button" disabled={busy || state.phase === 'loading'} onClick={browser.refresh}>Refresh availability</button></div>
       <div tabIndex={-1} ref={feedback} className="live-session-feedback">
@@ -46,12 +51,14 @@ export default function AvailableSessions({ auth, signInHref, onSignIn, myBookin
       </div>
       {state.phase === 'loading' && <p role="status">{state.lastBooking ? 'Refreshing availability from Django…' : 'Loading available sessions…'}</p>}
       {state.phase === 'ready' && state.sessions.length === 0 && <div className="student-account-card"><p role="status">{grouped ? 'No tutors have sessions available to book right now. Refresh availability to check again.' : 'No sessions are available to book right now. Refresh availability to check again.'}</p></div>}
-      {state.phase === 'ready' && <SessionAvailability sessions={state.sessions} grouped={grouped} timeZone={timeZone} busy={busy} signinRequired={signinRequired} confirmed={state.confirmed} pendingSession={state.pendingSession} onBook={browser.book} />}
+      {state.phase === 'ready' && <div className={grouped ? 'tutor-results-column' : undefined}><SessionAvailability sessions={state.sessions} grouped={grouped} query={query} timeZone={timeZone} busy={busy} signinRequired={signinRequired} confirmed={state.confirmed} pendingSession={state.pendingSession} onBook={browser.book} /></div>}
     </>}
   </section>
 }
 
-export function SessionAvailability({ sessions, grouped, timeZone, busy, signinRequired, confirmed, pendingSession, onBook }) {
+export function SessionAvailability({ sessions, grouped, query = '', timeZone, busy, signinRequired, confirmed, pendingSession, onBook }) {
+  const visibleSessions = grouped ? filterLiveSessions(sessions, query) : sessions
+  if (grouped && sessions.length > 0 && visibleSessions.length === 0) return <div className="student-account-card"><p role="status">No tutors match "{query.trim()}". Try a different tutor name, course title, or course code, or clear the search.</p></div>
   function sessionCard(session, nested = false) {
     const Heading = nested ? 'h3' : 'h2'
     return <article className={nested ? 'live-session-card live-tutor-session' : 'student-account-card live-session-card'} key={session.id} aria-labelledby={`live-session-${session.id}`}>
@@ -66,7 +73,7 @@ export function SessionAvailability({ sessions, grouped, timeZone, busy, signinR
       </button>
     </article>
   }
-  return <div className="live-session-list" aria-busy={busy}>{grouped ? groupSessionsByTutor(sessions).map((tutor) => <section key={tutor.id} className="student-account-card live-tutor-card" aria-labelledby={`live-tutor-${tutor.id}`}>
+  return <div className={grouped ? 'tutor-card-grid' : 'live-session-list'} aria-busy={busy}>{grouped ? groupSessionsByTutor(visibleSessions).map((tutor) => <section key={tutor.id} className="student-account-card live-tutor-card" aria-labelledby={`live-tutor-${tutor.id}`}>
     <h2 id={`live-tutor-${tutor.id}`}>{tutor.name}</h2>
     <ul className="live-tutor-courses" aria-label="Courses with available sessions">{tutor.courses.map((course) => <li key={course.id}>{course.code} - {course.title} ({course.university})</li>)}</ul>
     {tutor.sessions.map((session) => sessionCard(session, true))}
