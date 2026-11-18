@@ -26,6 +26,7 @@ for (const [theme, colors] of Object.entries({ light, dark })) {
     const graphicPairs = ['surface', 'background', 'brand-soft'].flatMap((background) =>
       ['star', 'star-empty', 'focus'].map((foreground) => [foreground, background]))
     graphicPairs.push(['control-border', 'surface'], ['control-border', 'background'])
+    graphicPairs.push(['focus', 'danger-soft'])
     for (const [minimum, pairs] of [[4.5, textPairs], [3, graphicPairs]]) {
       for (const [foreground, background] of pairs) {
         const ratio = contrast(colors[foreground], colors[background])

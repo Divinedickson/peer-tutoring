@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.core.mail import send_mail
+from config.verification_email import send_verification_mail as send_mail
 
 from .tokens import generate_university_verification_token
 

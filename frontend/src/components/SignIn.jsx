@@ -91,7 +91,7 @@ export default function SignIn({ auth, returnHref, onReturn, headingRef, registe
           </form>
           <p className="student-account-switch">New to StudyCircle? <AppLink href={registerHref} onNavigate={onRegister}>Create a student account</AppLink></p>
           <details className="sign-in-help"><summary>Having trouble signing in?</summary><p>Check your email address and password. If you recently created an account, verify your email before signing in.</p></details>
-          <AppLink className="sign-in-return" href={returnHref} onNavigate={onReturn}><span aria-hidden="true">←</span> Back to where you left off</AppLink>
+          <AppLink className="sign-in-return application-secondary" href={returnHref} onNavigate={onReturn}><span aria-hidden="true">←</span> Back to where you left off</AppLink>
         </div>
       </div>
     </section>

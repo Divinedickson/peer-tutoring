@@ -227,7 +227,7 @@ class SessionTests(TutoringFixture):
         response = self.api.get(self.url)
         self.assertEqual({row["id"] for row in response.data}, {own.pk, other_session.pk})
         for row in response.data:
-            self.assertEqual(set(row), BROWSE_FIELDS | {"tutor_rating_average", "tutor_rating_count"})
+            self.assertEqual(set(row), BROWSE_FIELDS | {"tutor_rating_average", "tutor_rating_count", "confirmed_seats"})
             self.assertNotIn("@", row["tutor_name"])
             self.assertNotIn("meet.google.com", str(row))
         self.assertEqual([row["id"] for row in self.api.get(self.url, {"course": self.course.pk}).data], [own.pk])

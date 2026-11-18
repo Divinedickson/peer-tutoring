@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.exceptions import NotFound, ValidationError
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Exists, OuterRef, Prefetch
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q
 
 from .models import Booking, TutoringSession
 from .session_serializers import SessionDiscoverySerializer, SessionHistorySerializer, SessionOwnerSerializer, SessionSubmissionSerializer
@@ -44,7 +44,9 @@ class MySessionView(TutoringView):
     http_method_names = ["get"]
 
     def get(self, request):
-        sessions = tutor_session_history(request.user).prefetch_related(
+        sessions = tutor_session_history(request.user).annotate(
+            confirmed_seats=Count("bookings", filter=Q(bookings__status="confirmed")),
+        ).prefetch_related(
             Prefetch("bookings", queryset=Booking.objects.select_related("student", "session")),
         )
         return Response(SessionHistorySerializer(sessions, many=True, context={"request": request}).data)

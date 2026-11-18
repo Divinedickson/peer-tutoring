@@ -3,6 +3,7 @@ import AppLink from './AppLink.jsx'
 import CancellationConfirmation from './CancellationConfirmation.jsx'
 import AttendanceConfirmation from './AttendanceConfirmation.jsx'
 import TutorMeetingLink from './TutorMeetingLink.jsx'
+import SessionSeats from './SessionSeats.jsx'
 import { authClient } from '../services/authClient.js'
 import { canCancelSession, createTutorSessionHistory } from '../services/tutorSessionHistory.js'
 import { formatLiveSessionTime } from '../utils/liveSessionTime.js'
@@ -48,6 +49,7 @@ export default function TutorSessions({ auth, signInHref, onSignIn }) {
         <dl><div><dt>Status</dt><dd><span className="live-session-status" data-status={session.status}>{statusLabels[session.status]}</span></dd></div><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
           <div><dt>Starts ({timeZone})</dt><dd><time dateTime={session.start_at}>{formatLiveSessionTime(session.start_at, timeZone)}</time></dd></div>
           <div><dt>Ends ({timeZone})</dt><dd><time dateTime={session.end_at}>{formatLiveSessionTime(session.end_at, timeZone)}</time></dd></div></dl>
+        <SessionSeats session={session} />
         <TutorMeetingLink session={session} />
         <section aria-label="Student attendance"><h3>Student bookings</h3>
           {session.bookings === undefined ? <p>Refresh sessions to load attendance details.</p> : session.bookings.length === 0 ? <p>No student bookings for this session.</p> : session.bookings.map((booking) => <div key={booking.id} className="live-tutor-session">

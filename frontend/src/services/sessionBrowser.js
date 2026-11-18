@@ -1,5 +1,6 @@
 import { tutoringApi } from './tutoringApi.js'
 import { onAvailabilityChange } from './availabilityChanges.js'
+import { isGroupFull } from '../utils/sessionSeats.js'
 
 // Account-scoped, in-memory state. A separate instance is mounted per account.
 // Keeping orchestration here makes duplicate-click and refresh races testable.
@@ -23,7 +24,7 @@ export function createSessionBrowser(userId, api = tutoringApi) {
     try {
       const sessions = await api.sessions(userId, controller.signal)
       if (active && !controller.signal.aborted) update({ phase: 'ready', sessions,
-        // A returned session is bookable again (for example after cancellation).
+        // A returned session has no viewer booking (it may now be full).
         confirmed: Object.fromEntries(Object.entries(snapshot.confirmed).filter(([id]) => !sessions.some((session) => session.id === Number(id)))),
         lastBooking: sessions.some((session) => session.id === snapshot.lastBooking?.session) ? null : snapshot.lastBooking,
       })
@@ -53,7 +54,7 @@ export function createSessionBrowser(userId, api = tutoringApi) {
     refresh: () => active && snapshot.pendingSession === null ? load() : Promise.resolve(),
     book: async (sessionId) => {
       if (!active || snapshot.phase !== 'ready' || snapshot.pendingSession !== null || snapshot.confirmed[sessionId]
-          || !snapshot.sessions.some((session) => session.id === sessionId)) return
+          || !snapshot.sessions.some((session) => session.id === sessionId && !isGroupFull(session))) return
       const controller = new AbortController()
       submitting = controller
       // Synchronous state change blocks a second click before React rerenders.
@@ -66,6 +67,8 @@ export function createSessionBrowser(userId, api = tutoringApi) {
         await load()
       } catch (error) {
         if (active && !controller.signal.aborted) update({ bookingError: error })
+        // Another student may have claimed the last seat since our GET.
+        if (active && !controller.signal.aborted && error.code === 'validation') await load()
       } finally {
         if (active && !controller.signal.aborted) update({ pendingSession: null })
       }

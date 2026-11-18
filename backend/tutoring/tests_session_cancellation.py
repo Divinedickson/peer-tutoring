@@ -3,7 +3,8 @@ from datetime import timedelta
 from threading import Barrier
 from unittest.mock import patch
 
-from django.db import close_old_connections
+from django.core import mail
+from django.db import close_old_connections, connection
 from django.test import TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -38,7 +39,7 @@ class TutorCancellationTests(TutoringFixture):
         self.assertGreaterEqual(self.target.cancelled_at, before)
         self.assertLessEqual(self.target.cancelled_at, timezone.now())
         self.assertFalse(Booking.objects.exists())
-        self.assertEqual(self.api.get(reverse("tutoring:sessions-mine")).data, [{**response.data, "bookings": []}])
+        self.assertEqual(self.api.get(reverse("tutoring:sessions-mine")).data, [{**response.data, "bookings": [], "confirmed_seats": 0}])
         self.assertEqual(self.api.get(reverse("tutoring:sessions")).data, [])
 
     def test_cancels_confirmed_booking_preserves_earlier_cancelled_history(self):
@@ -166,7 +167,10 @@ class TutorCancellationConcurrencyTests(TransactionTestCase):
             self.assertEqual(booking.cancelled_at, self.target.cancelled_at)
 
     def test_concurrent_repeats_return_same_saved_cancellation(self):
+        self.target.session_type = "group"
+        self.target.save()
         booking = Booking.objects.create(student=self.student, session=self.target)
+        Booking.objects.create(student=self.student2, session=self.target)
         url = reverse("tutoring:session-cancel", args=[self.target.pk])
         results = self.run_race([(self.tutor, url, {"reason": reason}) for reason in ("First reason", "Second reason")])
         self.assertEqual([result[0] for result in results], [200, 200])
@@ -174,3 +178,27 @@ class TutorCancellationConcurrencyTests(TransactionTestCase):
         booking.refresh_from_db()
         self.target.refresh_from_db()
         self.assertEqual(booking.cancelled_at, self.target.cancelled_at)
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual({tuple(message.to) for message in mail.outbox},
+                         {(self.student.email,), (self.student2.email,)})
+
+    def test_delivery_runs_after_real_commit_and_failure_keeps_http_success(self):
+        booking = Booking.objects.create(student=self.student, session=self.target)
+        observed = []
+
+        def fail_after_commit(*args, **kwargs):
+            observed.append((connection.in_atomic_block, connection.get_autocommit(),
+                             Booking.objects.get(pk=booking.pk).status))
+            raise RuntimeError("Private transport detail")
+
+        client = APIClient()
+        client.force_authenticate(self.tutor)
+        with patch("tutoring.emails.send_mail", side_effect=fail_after_commit) as send:
+            with self.assertLogs("tutoring.emails", level="ERROR"):
+                response = client.post(reverse("tutoring:session-cancel", args=[self.target.pk]),
+                                       {"reason": "Changed"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(observed, [(False, True, "cancelled")])
+        send.assert_called_once()
+        self.target.refresh_from_db()
+        self.assertEqual(self.target.status, "cancelled")

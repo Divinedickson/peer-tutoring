@@ -20,7 +20,7 @@ export default function CancellationConfirmation({ kind, id, disabled, pending, 
   }
 
   return <div className="live-cancellation">
-    {!open ? <button type="button" className="application-secondary" disabled={disabled} ref={trigger} onClick={() => setOpen(true)}>Cancel {kind}</button> :
+    {!open ? <button type="button" className="application-danger" disabled={disabled} ref={trigger} onClick={() => setOpen(true)}>Cancel {kind}</button> :
       <form aria-labelledby={labelId} onSubmit={submit} aria-busy={pending}>
         <h3 id={labelId} ref={heading} tabIndex={-1}>Cancel {kind} {id}?</h3>
         <p>{tutor
@@ -31,7 +31,7 @@ export default function CancellationConfirmation({ kind, id, disabled, pending, 
           {invalid && <span id={`${labelId}-error`} className="student-field-error" role="alert">Enter a nonblank reason.</span>}
         </label>}
         <div className="student-form-actions">
-          <button type="submit" className="application-primary" disabled={disabled}>{pending ? 'Cancelling…' : `Confirm cancellation of ${kind}`}</button>
+          <button type="submit" className="application-danger" disabled={disabled}>{pending ? 'Cancelling…' : `Confirm cancellation of ${kind}`}</button>
           <button type="button" className="application-secondary" disabled={disabled} onClick={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()) }}>Keep {kind}</button>
         </div>
       </form>}

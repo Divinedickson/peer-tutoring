@@ -94,7 +94,7 @@ class GroupSessionTests(TutoringFixture):
         self.assertEqual(Booking.objects.filter(session=row, status="confirmed").count(), 1)
         self.assertEqual(self.browse().data, [])
 
-    def test_group_stays_visible_until_four_confirmed_bookings(self):
+    def test_upcoming_group_stays_visible_when_full_but_rejects_fifth_booking(self):
         row = self.session()
         for index, student in enumerate(self.students[:4]):
             response = self.book(row, student)
@@ -104,13 +104,18 @@ class GroupSessionTests(TutoringFixture):
             self.assertEqual(self.browse().data, [])  # The booked student's view.
             self.authenticate(self.students[4])
             visible = self.browse().data
-            self.assertEqual([item["id"] for item in visible], [row.pk] if index < 3 else [])
+            self.assertEqual([item["id"] for item in visible], [row.pk])
             for item in visible:
                 self.assertEqual(item["capacity"], 4)
+                self.assertEqual(item["confirmed_seats"], index + 1)
+                self.assertNotIn("bookings", item)
                 self.assertNotIn("meeting_url", item)
                 self.assertNotIn("email", item)
         self.assertEqual(self.book(row, self.students[4]).status_code, 400)
         self.assertEqual(Booking.objects.filter(session=row, status="confirmed").count(), 4)
+        self.authenticate(self.user)
+        history = self.api.get(reverse("tutoring:sessions-mine")).data
+        self.assertEqual(history[0]["confirmed_seats"], 4)
 
     def test_same_student_cannot_reserve_multiple_group_seats(self):
         row = self.session()
@@ -119,6 +124,35 @@ class GroupSessionTests(TutoringFixture):
         with self.assertRaises(IntegrityError), transaction.atomic():
             Booking.objects.create(student=self.students[0], session=row)
         self.assertEqual(Booking.objects.filter(session=row, status="confirmed").count(), 1)
+
+    def test_full_group_visibility_still_requires_upcoming_active_eligible_session(self):
+        row = self.session()
+        for student in self.students[:4]:
+            Booking.objects.create(student=student, session=row)
+        self.authenticate(self.students[4])
+        self.assertEqual(self.browse().data[0]["confirmed_seats"], 4)
+        with patch("tutoring.sessions.timezone.now", return_value=row.start_at):
+            self.assertEqual(self.browse().data, [])
+        self.domain.is_active = False
+        self.domain.save()
+        self.assertEqual(self.browse().status_code, 403)
+        self.domain.is_active = True
+        self.domain.save()
+        self.course.is_active = False
+        self.course.save()
+        self.assertEqual(self.browse().data, [])
+
+    def test_owner_count_excludes_cancelled_bookings_and_reloads_after_cancellation(self):
+        row = self.session()
+        for student in self.students[:2]:
+            Booking.objects.create(student=student, session=row)
+        Booking.objects.create(student=self.students[2], session=row,
+                               status="cancelled", cancelled_at=timezone.now())
+        self.authenticate(self.user)
+        url = reverse("tutoring:sessions-mine")
+        self.assertEqual(self.api.get(url).data[0]["confirmed_seats"], 2)
+        self.api.post(reverse("tutoring:session-cancel", args=[row.pk]), {"reason": "Changed"}, format="json")
+        self.assertEqual(self.api.get(url).data[0]["confirmed_seats"], 0)
 
     def test_student_cancellation_reopens_one_seat_and_allows_rebooking(self):
         row = self.session()
@@ -133,6 +167,7 @@ class GroupSessionTests(TutoringFixture):
         self.assertEqual(self.api.post(cancel_url, {}, format="json").data, first.data)
         self.assertEqual(Booking.objects.filter(session=row, status="confirmed").count(), 3)
         self.assertEqual([item["id"] for item in self.browse().data], [row.pk])
+        self.assertEqual(self.browse().data[0]["confirmed_seats"], 3)
         replacement = self.book(row, self.students[0])
         self.assertEqual(replacement.status_code, 201)
         self.assertNotEqual(replacement.data["id"], original.pk)

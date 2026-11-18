@@ -1,4 +1,5 @@
 from datetime import datetime, time, timedelta
+from functools import partial
 from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError
@@ -9,6 +10,7 @@ from django.utils import timezone
 
 from universities.eligibility import require_university_eligibility
 from universities.models import UniversityEmailDomain
+from .emails import safely_send_session_cancellation_email
 from .models import Booking, Course, TutorCourseApproval, TutoringSession
 from .scheduling import booking_window_filter, has_commitment_conflict, lock_users
 
@@ -79,10 +81,11 @@ def valid_tutor_sessions():
 
 
 def browsable_sessions():
+    now = timezone.now()
     capacity = Case(When(session_type=TutoringSession.Type.GROUP, then=Value(4)), default=Value(1))
-    return valid_tutor_sessions().filter(booking_window_filter(timezone.now())).annotate(
+    return valid_tutor_sessions().filter(booking_window_filter(now)).annotate(
         confirmed_seats=Count("bookings", filter=Q(bookings__status="confirmed")),
-    ).filter(confirmed_seats__lt=capacity)
+    ).filter(Q(confirmed_seats__lt=capacity) | Q(session_type=TutoringSession.Type.GROUP, start_at__gt=now))
 
 
 def cancel_tutoring_session(tutor, session_id, reason):
@@ -93,7 +96,7 @@ def cancel_tutoring_session(tutor, session_id, reason):
         # the confirmed student set cannot change through either write path.
         student_ids = list(Booking.objects.filter(session_id=session_id, status="confirmed")
                            .values_list("student_id", flat=True))
-        lock_users(tutor.pk, *student_ids)
+        users = lock_users(tutor.pk, *student_ids)
         session = TutoringSession.objects.select_for_update().get(pk=session_id, tutor=tutor)
         if session.course_id != course.pk:
             raise ValidationError("The session changed. Please try again.")
@@ -116,4 +119,15 @@ def cancel_tutoring_session(tutor, session_id, reason):
             booking.status = Booking.Status.CANCELLED
             booking.cancelled_at = now
             booking.save(update_fields=("status", "cancelled_at", "updated_at"))
+            # Only the first locked transition registers callbacks. Outer rollback
+            # discards them; repeated/concurrent cancellation returns above.
+            transaction.on_commit(partial(
+                safely_send_session_cancellation_email,
+                recipient=users[booking.student_id].email,
+                booking_id=booking.pk, session_id=session.pk,
+                tutor_name=users[tutor.pk].get_full_name().strip() or "Tutor",
+                course=str(course), topic=session.topic,
+                start_at=session.start_at, end_at=session.end_at,
+                reason=session.cancellation_reason,
+            ))
         return session

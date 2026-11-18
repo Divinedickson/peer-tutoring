@@ -67,11 +67,12 @@ class SessionBrowseSerializer(serializers.ModelSerializer):
 
 
 class SessionDiscoverySerializer(SessionBrowseSerializer):
+    confirmed_seats = serializers.IntegerField(read_only=True)
     tutor_rating_average = serializers.FloatField(read_only=True, allow_null=True)
     tutor_rating_count = serializers.IntegerField(read_only=True)
 
     class Meta(SessionBrowseSerializer.Meta):
-        fields = SessionBrowseSerializer.Meta.fields + ("tutor_rating_average", "tutor_rating_count")
+        fields = SessionBrowseSerializer.Meta.fields + ("tutor_rating_average", "tutor_rating_count", "confirmed_seats")
         read_only_fields = fields
 
 
@@ -82,11 +83,12 @@ class SessionOwnerSerializer(SessionBrowseSerializer):
 
 
 class SessionHistorySerializer(SessionOwnerSerializer):
+    confirmed_seats = serializers.IntegerField(read_only=True)
     # Only the owner's history uses the derived label. Creation/cancellation
     # responses retain their stored status and existing response fields.
     status = serializers.CharField(source="history_status", read_only=True)
     bookings = TutorAttendeeSerializer(many=True, read_only=True)
 
     class Meta(SessionOwnerSerializer.Meta):
-        fields = SessionOwnerSerializer.Meta.fields + ("bookings",)
+        fields = SessionOwnerSerializer.Meta.fields + ("bookings", "confirmed_seats")
         read_only_fields = fields

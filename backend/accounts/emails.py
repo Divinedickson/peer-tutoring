@@ -3,7 +3,7 @@
 import logging
 
 from django.conf import settings
-from django.core.mail import send_mail
+from config.verification_email import send_verification_mail as send_mail
 
 from .tokens import generate_email_verification_token
 
@@ -23,13 +23,15 @@ def send_registration_verification_email(user):
         f"Token: {token}\n\n"
         "No frontend verification page is available yet.\n"
     )
-    send_mail(
+    delivered = send_mail(
         "Verify your Peer Tutoring email",
         message,
         settings.DEFAULT_FROM_EMAIL,
         [user.email],
         fail_silently=False,
     )
+    if delivered != 1:
+        raise RuntimeError("Registration verification delivery failed.")
 
 
 def safely_send_registration_verification_email(user):

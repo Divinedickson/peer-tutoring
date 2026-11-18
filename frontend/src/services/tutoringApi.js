@@ -15,6 +15,16 @@ const inputFields = ['course', 'topic', 'description', 'start_at', 'end_at', 'me
 const messageOf = (value) => (Array.isArray(value) ? value : [value])
   .filter((item) => typeof item === 'string').join(' ').slice(0, 600)
 
+function readSeats({ capacity, confirmed_seats, session_type }) {
+  // Older API responses may omit counts; never invent a remaining-seat count.
+  if (confirmed_seats === undefined) return {}
+  if (capacity !== (session_type === 'group' ? 4 : 1) || !Number.isInteger(confirmed_seats)
+      || confirmed_seats < 0 || confirmed_seats > capacity) {
+    throw new TutoringApiError('contract', 'Could not read session seat counts. Please refresh.')
+  }
+  return { capacity, confirmed_seats }
+}
+
 function readApplications(data) {
   if (!Array.isArray(data) || data.some((item) => !Number.isSafeInteger(item?.id) || item.id <= 0
       || !Number.isSafeInteger(item.course) || item.course <= 0
@@ -173,8 +183,8 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       }
       // Owner history includes past, expired and cancelled records. The status
       // is authoritative; do not apply browsing filters or derive expiry here.
-      return data.map(({ id, course_code, course_title, topic, session_type, start_at, end_at, status, bookings, meeting_url }) =>
-        ({ id, course_code, course_title, topic, session_type, start_at, end_at, status,
+      return data.map(({ id, course_code, course_title, topic, session_type, start_at, end_at, status, bookings, meeting_url, ...seats }) =>
+        ({ id, course_code, course_title, topic, session_type, start_at, end_at, status, ...readSeats({ ...seats, session_type }),
           ...(usableMeetingUrl(meeting_url) ? { meeting_url } : {}),
           ...(bookings === undefined ? {} : { bookings: readAttendees(bookings) }) }))
     },
@@ -209,10 +219,10 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
             && /(?:Z|[+-]\d{2}:\d{2})$/.test(session[key]) && Number.isFinite(Date.parse(session[key]))))) {
         throw new TutoringApiError('contract', 'Could not read the available sessions. Please refresh availability.')
       }
-      // Keep live cards limited to public server fields. Capacity is not a
-      // remaining-seat count; availability/cutoffs are decided by Django.
+      // Keep live cards limited to public fields; attendees/meeting URLs never
+      // enter discovery state. Counts come from Django, not total capacity.
       return data.map(({ id, tutor, course, university, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type, ...ratings }) =>
-        ({ id, tutor, course, university, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type, ...readTutorRating(ratings) }))
+        ({ id, tutor, course, university, course_code, course_title, topic, tutor_name, university_name, start_at, end_at, session_type, ...readSeats({ ...ratings, session_type }), ...readTutorRating(ratings) }))
     },
     bookSession: async (userId, sessionId, signal) => {
       if (!Number.isSafeInteger(sessionId) || sessionId <= 0) throw new TutoringApiError('validation', 'Choose a valid session.')

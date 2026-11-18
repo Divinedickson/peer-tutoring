@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import TutorRating from './TutorRating.jsx'
+import SessionSeats from './SessionSeats.jsx'
+import { isGroupFull } from '../utils/sessionSeats.js'
 import AppLink from './AppLink.jsx'
 import { authClient } from '../services/authClient.js'
 import { createSessionBrowser } from '../services/sessionBrowser.js'
@@ -69,6 +71,7 @@ export function SessionAvailability({ sessions, grouped, query = '', timeZone, b
   if (grouped && sessions.length > 0 && visibleSessions.length === 0) return <div className="student-account-card"><p role="status">No tutors match "{query.trim()}". Try a different tutor name, course title, or course code, or clear the search.</p></div>
   function sessionCard(session, nested = false) {
     const Heading = nested ? 'h3' : 'h2'
+    const full = isGroupFull(session)
     return <article className={nested ? 'live-session-card live-tutor-session' : 'student-account-card live-session-card'} key={session.id} aria-labelledby={`live-session-${session.id}`}>
       <p className="booking-eyebrow">{session.course_code} - {session.university_name}</p>
       <Heading id={`live-session-${session.id}`}>{session.topic}</Heading>
@@ -77,8 +80,9 @@ export function SessionAvailability({ sessions, grouped, query = '', timeZone, b
       <dl><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
         <div><dt>Starts ({timeZone})</dt><dd><time dateTime={session.start_at}>{formatLiveSessionTime(session.start_at, timeZone)}</time></dd></div>
         <div><dt>Ends ({timeZone})</dt><dd><time dateTime={session.end_at}>{formatLiveSessionTime(session.end_at, timeZone)}</time></dd></div></dl>
-      <button className="application-primary" type="button" disabled={busy || signinRequired || Boolean(confirmed[session.id])} onClick={() => onBook(session.id)} aria-label={confirmed[session.id] ? `Booked ${session.topic}` : `Book ${session.topic}`}>
-        {pendingSession === session.id ? 'Booking...' : confirmed[session.id] ? `Booked - ID ${confirmed[session.id]}` : 'Book session'}
+      <SessionSeats session={session} />
+      <button className="application-primary" type="button" disabled={busy || signinRequired || full || Boolean(confirmed[session.id])} onClick={() => onBook(session.id)} aria-label={confirmed[session.id] ? `Booked ${session.topic}` : full ? `Full: ${session.topic}` : `Book ${session.topic}`}>
+        {pendingSession === session.id ? 'Booking...' : confirmed[session.id] ? `Booked - ID ${confirmed[session.id]}` : full ? 'Full' : 'Book session'}
       </button>
     </article>
   }
