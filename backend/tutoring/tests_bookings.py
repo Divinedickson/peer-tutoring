@@ -227,7 +227,7 @@ class BookingTests(TutoringFixture):
             end_at=timezone.now() - timedelta(hours=23))
         own = self.api.get(self.mine, {"student": self.tutor.pk}).data
         self.assertEqual(len(own), 1)
-        self.assertIn("meeting_url", own[0])  # No extra time cutoff was requested.
+        self.assertNotIn("meeting_url", own[0])
         self.authenticate(self.new_student())
         self.assertEqual(self.api.get(self.mine, {"student": self.user.pk}).data, [])
 
@@ -370,11 +370,11 @@ class BookingTests(TutoringFixture):
         self.membership.delete()
         self.assertEqual(self.api.post(reverse("tutoring:booking-cancel", args=[booking.pk]), {}, format="json").status_code, 200)
 
-    def test_cancel_has_no_time_cutoff_or_tutor_validity_requirement(self):
+    def test_cancel_before_end_has_no_tutor_validity_requirement(self):
         self.book()
         booking = Booking.objects.get()
-        TutoringSession.objects.filter(pk=self.target.pk).update(start_at=timezone.now() - timedelta(days=2),
-            end_at=timezone.now() - timedelta(days=1, hours=23))
+        TutoringSession.objects.filter(pk=self.target.pk).update(start_at=timezone.now() - timedelta(minutes=30),
+            end_at=timezone.now() + timedelta(minutes=30))
         Course.objects.filter(pk=self.book_course.pk).update(is_active=False)
         TutorCourseApproval.objects.filter(pk=self.tutor_approval.pk).update(status="rejected")
         self.tutor_domain.delete()

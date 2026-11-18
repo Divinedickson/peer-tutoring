@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import AppLink from './AppLink.jsx'
-import CancellationConfirmation from './CancellationConfirmation.jsx'
+import StudentBookingActions from './StudentBookingActions.jsx'
 import AttendanceConfirmation from './AttendanceConfirmation.jsx'
-import MeetingLink from './MeetingLink.jsx'
 import BookingRating from './BookingRating.jsx'
 import { authClient } from '../services/authClient.js'
 import { createBookingHistory } from '../services/bookingHistory.js'
@@ -46,16 +45,16 @@ export default function MyBookings({ auth, signInHref, onSignIn }) {
       {state.phase === 'ready' && state.bookings.length === 0 && <div className="student-account-card"><p role="status">You have no bookings yet.</p></div>}
       {state.phase === 'ready' && <div className="live-session-list">{state.bookings.map((booking) => <article className="student-account-card live-session-card" key={booking.id} aria-labelledby={`booking-${booking.id}`}>
         <p className="booking-eyebrow">{booking.course_code} · Booking ID: {booking.id}</p>
-        <h2 id={`booking-${booking.id}`}>{booking.topic}</h2><p>{booking.course_title}</p>
-        <dl><div><dt>Booking status</dt><dd>{booking.status}</dd></div><div><dt>Session status</dt><dd>{booking.session_status}</dd></div>
-          <div><dt>Tutor</dt><dd>{booking.tutor_name}</dd></div><div><dt>Session type</dt><dd>{booking.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
+        <h2 id={`booking-${booking.id}`}>{booking.topic}</h2><p className="live-session-course">{booking.course_title}</p>
+        <p className="live-session-tutor">Tutor <strong>{booking.tutor_name}</strong></p>
+        <dl><div><dt>Booking status</dt><dd><span className="live-session-status" data-status={booking.status}>{booking.status}</span></dd></div><div><dt>Session status</dt><dd><span className="live-session-status" data-status={booking.session_status}>{booking.session_status}</span></dd></div>
+          <div><dt>Session type</dt><dd>{booking.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
           <div><dt>Starts ({timeZone})</dt><dd><time dateTime={booking.start_at}>{formatLiveSessionTime(booking.start_at, timeZone)}</time></dd></div>
           <div><dt>Ends ({timeZone})</dt><dd><time dateTime={booking.end_at}>{formatLiveSessionTime(booking.end_at, timeZone)}</time></dd></div>
           <div><dt>Session ID</dt><dd>{booking.session}</dd></div></dl>
-        <MeetingLink url={booking.meeting_url} />
+        <StudentBookingActions booking={booking} disabled={busy || state.error?.code === 'signin'} pending={state.pendingCancellation === booking.id} onCancel={() => history.cancel(booking.id)} />
         <AttendanceConfirmation booking={booking} side="student" sessionStatus={booking.session_status} timeZone={timeZone} disabled={busy || state.error?.code === 'signin'} pending={state.pendingAttendance === booking.id} onConfirm={() => history.confirmAttendance(booking.id)} />
         <BookingRating booking={booking} disabled={busy || state.error?.code === 'signin'} pending={state.pendingRating === booking.id} onRate={(rating) => history.rate(booking.id, rating)} />
-        {booking.status === 'confirmed' && <CancellationConfirmation kind="booking" id={booking.id} disabled={busy || state.error?.code === 'signin'} pending={state.pendingCancellation === booking.id} onConfirm={() => history.cancel(booking.id)} />}
       </article>)}</div>}
     </>}
   </section>

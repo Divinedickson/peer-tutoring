@@ -68,7 +68,9 @@
   border-bottom: 2px solid transparent;
   color: var(--color-text-muted);
   background: transparent;
-  font-size: 14px;
+  font-size: var(--font-detail);
+  font-weight: 500;
+  line-height: 1.5;
   white-space: nowrap;
   cursor: pointer;
   transition: color 160ms ease, border-color 160ms ease;
@@ -92,8 +94,8 @@
   height: 36px;
   border-radius: var(--radius-circle);
   margin-left: auto;
-  color: #8d611a;
-  background: #fff2d9;
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
   font-size: 12px;
   font-weight: 600;
 }

@@ -1,37 +1,61 @@
 :root {
-  --color-action: #514bcb;
-  --color-action-hover: #433cb4;
+  --color-background: #f7f7fc;
+  --color-surface: #ffffff;
+  --color-surface-raised: #f0eff8;
+  --color-surface-muted: #f5f3fa;
+  --color-text: #242137;
+  --color-text-muted: #666176;
+  --color-brand: #6650c4;
+  --color-brand-soft: #efebfb;
+  --color-border: #dedbe9;
+  --color-control-border: #88809a;
+  --color-action: #6545c1;
+  --color-action-hover: #5435a7;
+  --color-on-action: #ffffff;
+  --color-focus: #6746c3;
+  --color-star: #6650c4;
+  --color-star-empty: #7e748e;
+  --color-success: #246748;
+  --color-success-soft: #e7f4ed;
+  --color-warning: #815715;
+  --color-warning-soft: #fcf1d9;
+  --color-danger: #a12d48;
+  --color-danger-soft: #fbeaf0;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-background: #0f1420;
-  --color-surface: #171f2e;
-  --color-surface-raised: #202b3e;
-  --color-surface-muted: #141d2b;
-  --color-text: #edf2fc;
-  --color-text-muted: #a8b4cb;
-  --color-brand: #bbb4ff;
-  --color-brand-soft: #2b2850;
-  --color-border: #334159;
-  --color-action: #6655d9;
-  --color-action-hover: #7463e5;
-  --color-success: #97ddbc;
-  --color-success-soft: #18352e;
-  --color-warning: #f3d482;
-  --color-warning-soft: #332c1c;
-  --color-danger: #ffb4c0;
-  --color-danger-soft: #38212b;
+  --color-background: #15131d;
+  --color-surface: #201d2b;
+  --color-surface-raised: #2a2638;
+  --color-surface-muted: #1b1824;
+  --color-text: #f4f1fa;
+  --color-text-muted: #b9b1cc;
+  --color-brand: #bba5ff;
+  --color-brand-soft: #33284c;
+  --color-border: #423950;
+  --color-control-border: #857994;
+  --color-action: #7351c9;
+  --color-action-hover: #7955d0;
+  --color-focus: #cfbcff;
+  --color-star: #c4afff;
+  --color-star-empty: #a99cbb;
+  --color-success: #9bdbb8;
+  --color-success-soft: #20372e;
+  --color-warning: #efcf8a;
+  --color-warning-soft: #392f20;
+  --color-danger: #ffb1c4;
+  --color-danger-soft: #3e2532;
 }
 
 /* Surface colors are shared across pages, dialogs, menus, and new form fields. */
-:root[data-theme='dark'] :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
-  border-color: var(--color-border);
+:root :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+  border-color: var(--color-control-border);
   background-color: var(--color-surface);
   color: var(--color-text);
 }
-:root[data-theme='dark'] :is(input, textarea)::placeholder { color: var(--color-text-muted); opacity: 1; }
-:root[data-theme='dark'] :is(.booking-panel-footer, .booking-close, .booking-secondary, .booking-slot, .my-session-card, .my-sessions-empty, .booking-topic-search, .booking-topic-option, .application-secondary, .application-reset-confirmation, .application-sample-profile, .application-profile-cover > span, .school-selector-control, .school-selector-results, .no-tutors-actions .recovery-secondary-button, .missing-page) {
+:root :is(input, textarea)::placeholder { color: var(--color-text-muted); opacity: 1; }
+:root :is(.booking-panel-footer, .booking-close, .booking-secondary, .booking-slot, .my-session-card, .my-sessions-empty, .booking-topic-search, .booking-topic-option, .application-secondary, .application-reset-confirmation, .application-sample-profile, .application-profile-cover > span, .school-selector-control, .school-selector-results, .no-tutors-actions .recovery-secondary-button, .missing-page) {
   border-color: var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
@@ -52,12 +76,12 @@
 :root[data-theme='dark'] :is(.active-filter-chip, .booking-selected-topics button, .application-preview-label) { border-color: #494373; }
 
 /* Filled actions keep their own color so light accent text remains readable. */
-:root[data-theme='dark'] :is(.brand-mark, .booking-primary, .application-primary, .mobile-show-results, .course-directory-empty button, .no-tutors-actions > button:not(.recovery-secondary-button), .view-sessions-button[aria-expanded='true']) {
+:root :is(.brand-mark, .booking-primary, .application-primary, .mobile-show-results, .course-directory-empty button, .no-tutors-actions > button:not(.recovery-secondary-button), .view-sessions-button[aria-expanded='true']) {
   border-color: var(--color-action);
   background: var(--color-action);
-  color: #fff;
+  color: var(--color-on-action);
 }
-:root[data-theme='dark'] :is(.booking-primary, .application-primary, .mobile-show-results, .course-directory-empty button, .no-tutors-actions > button:not(.recovery-secondary-button)):hover:not(:disabled) { background: var(--color-action-hover); }
+:root :is(.booking-primary, .application-primary, .mobile-show-results, .course-directory-empty button, .no-tutors-actions > button:not(.recovery-secondary-button)):hover:not(:disabled) { background: var(--color-action-hover); }
 :root[data-theme='dark'] .booking-primary:disabled { border-color: var(--color-border); background: var(--color-surface-raised); color: var(--color-text-muted); }
 :root[data-theme='dark'] :is(.booking-secondary, .application-secondary, .no-tutors-actions .recovery-secondary-button):hover { border-color: var(--color-brand); background: var(--color-surface-raised); }
 :root[data-theme='dark'] :is(.tutor-card, .directory-course-card, .course-category-button):hover { border-color: #625b8f; }
@@ -69,13 +93,13 @@
 :root[data-theme='dark'] :is(.booking-empty, .booking-topic-empty) { border-color: var(--color-border); }
 
 /* Preserve the meaning of approval, request status, and validation colors. */
-:root[data-theme='dark'] :is(.free-tutoring, .booking-free, .tutor-approval-button, .search-suggestion-copy .search-suggestion-session, .my-session-announcement) { color: var(--color-success); }
+:root :is(.free-tutoring, .booking-free, .tutor-approval-button, .search-suggestion-copy .search-suggestion-session, .my-session-announcement) { color: var(--color-success); }
 :root[data-theme='dark'] .tutor-approval-button:is(:hover, :focus-visible) { background: var(--color-success-soft); }
-:root[data-theme='dark'] .booking-status.is-confirmed { background: var(--color-success-soft); color: var(--color-success); }
-:root[data-theme='dark'] :is(.booking-status.is-pending, .booking-topic-confirmation, .booking-approval-notice, .booking-storage-notice) { border-color: #665631; background: var(--color-warning-soft); color: var(--color-warning); }
+:root .booking-status.is-confirmed { background: var(--color-success-soft); color: var(--color-success); }
+:root :is(.booking-status.is-pending, .booking-topic-confirmation, .booking-approval-notice, .booking-storage-notice) { border-color: var(--color-warning); background: var(--color-warning-soft); color: var(--color-warning); }
 :root[data-theme='dark'] :is(.tutor-approval-required, .search-suggestion-copy .search-suggestion-session.is-unapproved, .booking-slot .booking-existing-request) { color: var(--color-warning); }
-:root[data-theme='dark'] :is(.booking-error, .booking-danger, .booking-status.is-declined, .application-error-summary) { border-color: #794554; background: var(--color-danger-soft); color: var(--color-danger); }
-:root[data-theme='dark'] :is(.application-field-error, .application-reset-confirmation button:first-of-type, .school-selector-error, .booking-topic-validation) { color: var(--color-danger); }
+:root :is(.booking-error, .booking-danger, .booking-status.is-declined, .application-error-summary) { border-color: var(--color-danger); background: var(--color-danger-soft); color: var(--color-danger); }
+:root :is(.application-field-error, .application-reset-confirmation button:first-of-type, .school-selector-error, .booking-topic-validation, .account-menu-error) { color: var(--color-danger); }
 :root[data-theme='dark'] :is(input, textarea)[aria-invalid='true'] { border-color: var(--color-danger); }
 :root[data-theme='dark'] :is(.booking-status.is-cancelled, .booking-status.is-expired) { background: var(--color-surface-raised); color: var(--color-text-muted); }
 :root[data-theme='dark'] .booking-status.is-completed { color: var(--color-brand); }
@@ -94,3 +118,18 @@
 :root[data-theme='dark'] :is(.tutor-card, .directory-course-card, .search-suggestions, .mobile-menu-panel, .school-selector-results) { box-shadow: 0 8px 24px #00000025; }
 :root[data-theme='dark'] :is(.booking-panel, .mobile-filter-sheet)::backdrop { background: #050914b8; }
 :root[data-theme='dark'] .mobile-bottom-navigation { box-shadow: 0 -3px 16px #00000025; }
+
+/* Shared controls and type roles across live histories, discovery and forms. */
+:root :is(.application-primary, .application-secondary, .booking-primary, .booking-secondary):disabled {
+  opacity: 1; background: var(--color-surface-raised); border-color: var(--color-border);
+  color: var(--color-text-muted); cursor: not-allowed;
+}
+:root :is(.application-secondary, .booking-secondary) { border-color: var(--color-control-border); }
+:root :is(.application-secondary, .booking-secondary):hover:not(:disabled) { background: var(--color-surface-raised); }
+:root :is(input, textarea, select)[aria-invalid='true'] { border-color: var(--color-danger); }
+:root .tutor-search:focus-within { border-color: var(--color-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-focus) 18%, transparent); }
+.live-tutor-card > h2 { font-size: 1.25rem; font-weight: 650; line-height: 1.4; letter-spacing: -.025em; margin: 0 0 8px; }
+.live-session-card h4 { font-size: 1rem; font-weight: 600; line-height: 1.5; margin: 0 0 8px; }
+.live-session-card time { font-weight: 500; font-variant-numeric: tabular-nums; }
+.live-session-card dt { line-height: 1.5; }
+.live-session-card > section { margin-top: 24px; }

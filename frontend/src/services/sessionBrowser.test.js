@@ -44,9 +44,9 @@ test('rapid clicks send only one booking, including while the post-booking refre
   await Promise.resolve()
   await browser.book(21)
   assert.equal(posts, 1)
-  refresh.resolve([session]) // Group stays bookable for other students.
+  refresh.resolve([]) // Django excludes the student's own confirmed booking.
   await first
-  assert.deepEqual(browser.getSnapshot().sessions, [session])
+  assert.deepEqual(browser.getSnapshot().sessions, [])
   await browser.book(21)
   assert.equal(posts, 1)
   browser.stop()

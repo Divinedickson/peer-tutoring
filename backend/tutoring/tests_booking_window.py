@@ -49,7 +49,7 @@ class BookingWindowTests(TutoringFixture):
                 response = self.book()
                 self.assertEqual(response.status_code, 201)
                 self.assertIn("meeting_url", response.data)
-                self.assertTrue(self.visible())  # Three remaining seats.
+                self.assertFalse(self.visible())  # Own confirmed booking is hidden.
             Booking.objects.filter(session=self.target).delete()
 
     def test_group_booking_and_browse_reject_exact_cutoff_and_after(self):

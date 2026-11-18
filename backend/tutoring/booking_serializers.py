@@ -57,7 +57,7 @@ class BookingHistorySerializer(AttendanceSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         if (instance.status != "confirmed" or not self.context.get("student_eligible")
-                or not instance.tutor_access):
+                or not instance.tutor_access or timezone.now() >= instance.session.end_at):
             data.pop("meeting_url", None)
         return data
 

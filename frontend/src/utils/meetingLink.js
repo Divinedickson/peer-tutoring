@@ -12,3 +12,12 @@ export function tutorMeetingUrl(session, now) {
   return session.status === 'scheduled' && Date.parse(session.end_at) > now
     ? usableMeetingUrl(session.meeting_url) : undefined
 }
+
+export function canCancelBooking(booking, now = Date.now()) {
+  return booking.status === 'confirmed' && booking.session_status === 'scheduled'
+    && Date.parse(booking.end_at) > now
+}
+
+export function studentMeetingUrl(booking, now = Date.now()) {
+  return canCancelBooking(booking, now) ? usableMeetingUrl(booking.meeting_url) : undefined
+}

@@ -14,6 +14,7 @@ test('grouped session UI renders server courses/times and booking actions withou
     const html = renderToStaticMarkup(createElement(SessionAvailability, props))
     assert.equal((html.match(/id="live-tutor-8"/g) || []).length, 1)
     assert.match(html, /Live tutor/)
+    assert.equal((html.match(/class="live-session-tutor"/g) || []).length, 2)
     assert.match(html, /TEST101/)
     assert.match(html, /10:00/)
     assert.match(html, /11:00/)
@@ -24,7 +25,8 @@ test('grouped session UI renders server courses/times and booking actions withou
       { ...first, tutor_rating_average: 4.5, tutor_rating_count: 2 },
       { ...first, id: 22, tutor_rating_average: 4.5, tutor_rating_count: 2 },
     ] }))
-    assert.equal((rated.match(/4.5\/5 stars/g) || []).length, 1)
+    assert.equal((rated.match(/aria-label="4.5 out of 5 stars, 2 ratings"/g) || []).length, 1)
+    assert.match(rated, /class="rating-star" aria-hidden="true">★/)
     assert.match(rated, /2 ratings/)
     const unrated = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [
       { ...first, tutor_rating_average: null, tutor_rating_count: 0 },

@@ -4,15 +4,41 @@
 .live-session-feedback > * { margin-bottom: 20px; }
 .live-session-list { display: grid; gap: 20px; }
 .booking-rating-options { border: 0; padding: 0; margin: 0; }
-.booking-rating-options legend { font-weight: 600; }
-.booking-rating-stars { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
-.booking-rating-stars label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; }
-.booking-rating-stars input { accent-color: var(--color-brand); }
+.booking-rating-options legend { font-size: var(--font-card-title); font-weight: 600; letter-spacing: -.015em; }
+.booking-rating-stars { display: flex; width: max-content; gap: 2px; margin: 12px 0 8px; }
+.booking-rating-stars label { position: relative; display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; border-radius: var(--radius-control); }
+.booking-rating-stars input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.rating-icon { width: 28px; height: 28px; color: var(--color-star-empty); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.rating-icon.is-filled { color: var(--color-star); fill: currentColor; }
+.booking-rating-stars label.is-selected { background: var(--color-brand-soft); }
+.booking-rating-stars label:has(input:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.booking-rating-stars label:hover:not(:has(input:disabled)) { background: var(--color-brand-soft); }
+.booking-rating-stars label:has(input:disabled) { cursor: not-allowed; }
+.booking-rating-selection { color: var(--color-text); font-size: var(--font-detail); font-weight: 600; margin: 0 0 6px; min-height: 1.5em; }
+.booking-rating-hint { color: var(--color-text-muted); font-size: .8125rem; line-height: 1.6; max-width: 40ch; margin: 0 0 18px; }
+.booking-rating-saved { display: flex; align-items: center; gap: 8px; margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: var(--font-detail); }
+.booking-rating-saved .rating-icon { width: 20px; height: 20px; flex-shrink: 0; }
+.booking-rating-saved strong { color: var(--color-text); font-weight: 600; margin-left: 6px; }
+@media (forced-colors: active) { .rating-icon.is-filled { fill: Highlight; color: Highlight; } .booking-rating-stars label.is-selected { outline: 1px solid Highlight; } }
+.live-session-card, .live-tutor-card { font-family: inherit; min-width: 0; }
 .live-session-card h2 { margin: 12px 0; overflow-wrap: anywhere; }
+.live-session-card h2, .live-session-card h3 { font-size: var(--font-card-title); line-height: 1.4; font-weight: 600; letter-spacing: -.02em; }
+.live-session-card .booking-eyebrow { color: var(--color-brand); font-size: .75rem; font-weight: 650; line-height: 1.6; }
+.live-session-course { font-size: 1rem; font-weight: 600; line-height: 1.5; margin: 8px 0; }
+.live-session-tutor { font-size: .9375rem; color: var(--color-text-muted); line-height: 1.6; margin: 8px 0 0; }
+.live-session-tutor strong { color: var(--color-text); margin-left: 4px; font-weight: 600; }
+.live-session-status { display: inline-block; padding: 4px 9px; border-radius: var(--radius-control); background: var(--color-brand-soft); color: var(--color-brand); font-size: .75rem; font-weight: 600; text-transform: capitalize; }
+.live-session-status[data-status='confirmed'] { background: var(--color-success-soft); color: var(--color-success); }
+.live-session-status[data-status='cancelled'], .live-session-status[data-status='expired'] { background: var(--color-surface-raised); color: var(--color-text-muted); }
+.live-tutor-rating { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; line-height: 1.5; font-size: .875rem; margin: 8px 0 16px; }
+.live-tutor-rating strong { font-size: 1rem; font-weight: 650; }
+.rating-star { color: var(--color-star); font-size: 1.25rem; }
+.rating-scale, .rating-count { color: var(--color-text-muted); font-size: .875rem; font-weight: 400; }
 .live-session-card > p { overflow-wrap: anywhere; }
 .live-session-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 24px 0; }
 .live-session-card dt { color: var(--color-text-muted); font-size: .8125rem; margin-bottom: 6px; }
-.live-session-card dd { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.live-session-card dd { margin: 0; line-height: 1.6; font-size: .9375rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.student-booking-actions:empty { display: none; }
 .available-sessions button:disabled { opacity: .55; cursor: not-allowed; }
 .live-tutor-card h2, .live-tutor-session h3 { overflow-wrap: anywhere; }
 .live-tutor-courses { padding-left: 20px; line-height: 1.7; overflow-wrap: anywhere; color: var(--color-text-muted); }
@@ -20,5 +46,6 @@
 .live-tutor-discovery { margin: 0 0 64px; }
 .live-discovery-heading { margin-top: 28px; }
 .live-tutor-discovery .live-tutor-card { min-width: 0; padding: 24px; }
+.live-tutor-card .live-session-card dl { grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 18px 0; }
 @media (max-width: 1023px) { .live-discovery-heading { margin-top: 24px; } }
 @media (max-width: 560px) { .live-session-toolbar { align-items: stretch; flex-direction: column; } .live-session-card dl { grid-template-columns: minmax(0, 1fr); } }

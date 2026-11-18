@@ -1,6 +1,6 @@
 export const themePreferenceStorageKey = 'studycircle.theme-preference.v1'
-export const themeBackgrounds = { light: '#f6f7fb', dark: '#0f1420' }
-export const themeChromeColors = { light: '#514bcb', dark: '#171f2e' }
+export const themeBackgrounds = { light: '#f7f7fc', dark: '#15131d' }
+export const themeChromeColors = { light: '#6545c1', dark: '#201d2b' }
 
 export function normalizeThemePreference(value) {
   return value === 'light' || value === 'dark' ? value : 'system'

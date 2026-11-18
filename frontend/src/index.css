@@ -1,5 +1,19 @@
+@font-face {
+  font-family: Inter;
+  src: url('/fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-ui: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-page-title: clamp(1.75rem, 4vw, 2.5rem);
+  --font-card-title: 1.125rem;
+  --font-detail: .875rem;
+  font-family: var(--font-ui);
+  font-optical-sizing: auto;
+  line-height: 1.5;
   color: var(--color-text);
   background: var(--color-background);
   color-scheme: light;
@@ -7,14 +21,6 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  --color-background: #f6f7fb;
-  --color-surface: #fff;
-  --color-text: #1c2940;
-  --color-text-muted: #5f6e83;
-  --color-brand: #514bcb;
-  --color-brand-soft: #eeedff;
-  --color-border: #e1e6ef;
 
   /* Shape roles: square structure, compact controls, softer cards and overlays. */
   --radius-none: 0px;
@@ -47,7 +53,7 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid var(--color-brand);
+  outline: 3px solid var(--color-focus);
   outline-offset: 4px;
 }
 

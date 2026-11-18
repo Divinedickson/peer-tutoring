@@ -34,15 +34,15 @@ test('history uses only the authenticated mine endpoint and retains historical/c
   assert.equal(history[1].session_status, 'cancelled')
 })
 
-test('meeting access comes only from the current history response, with no status or time inference', async () => {
+test('meeting access requires a supplied URL and excludes ended or cancelled bookings', async () => {
   const link = 'https://meet.google.com/format-only'
   const api = createTutoringApi({ auth, fetchImpl: async () => json([
-    { ...booking, meeting_url: link, email: 'unused', capacity: 4 },
+    { ...booking, end_at: '2099-01-01T16:00:00Z', meeting_url: link, email: 'unused', capacity: 4 },
     { ...booking, id: 4 }, // Even a confirmed booking may have no meeting access.
     { ...booking, id: 5, status: 'cancelled' },
   ]) })
   const rows = await api.myBookings(7)
-  assert.equal(rows[0].meeting_url, link) // Past date alone must not hide supplied access.
+  assert.equal(rows[0].meeting_url, link)
   assert.equal(Object.hasOwn(rows[0], 'email'), false)
   assert.equal(Object.hasOwn(rows[0], 'capacity'), false)
   assert.equal(Object.hasOwn(rows[1], 'meeting_url'), false)

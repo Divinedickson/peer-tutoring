@@ -10,7 +10,7 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 const future = () => new Date(Date.now() + 86400000).toISOString()
 const booking = { id: 40, session: 30, status: 'confirmed', session_status: 'scheduled', course_code: 'TEST101',
   course_title: 'Test course', topic: 'Cancellation test', tutor_name: 'Test tutor', session_type: 'group',
-  start_at: '2020-01-01T15:00:00Z', end_at: '2020-01-01T16:00:00Z', meeting_url: 'https://meet.google.com/format-only' }
+  start_at: '2099-01-01T15:00:00Z', end_at: '2099-01-01T16:00:00Z', meeting_url: 'https://meet.google.com/format-only' }
 function deferred() {
   let resolve, reject
   const promise = new Promise((yes, no) => { resolve = yes; reject = no })

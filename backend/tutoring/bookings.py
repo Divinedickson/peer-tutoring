@@ -63,10 +63,13 @@ def cancel_booking(student, booking_id):
         if session.course_id != course.pk or session.tutor_id != snapshot.session.tutor_id:
             raise ValidationError("The session changed. Please try again.")
         booking = Booking.objects.select_for_update().get(pk=booking_id, student=student, session=session)
-        # No university eligibility, approval, or time-cutoff check: owners must
-        # still be able to release their place. Repeats perform no write at all.
+        # Eligibility changes do not prevent cancellation before the end.
+        # Repeats of an already completed cancellation perform no write.
         if booking.status != Booking.Status.CANCELLED:
+            now = timezone.now()
+            if now >= session.end_at:
+                raise ValidationError("Bookings cannot be cancelled at or after the session ends.")
             booking.status = Booking.Status.CANCELLED
-            booking.cancelled_at = timezone.now()
+            booking.cancelled_at = now
             booking.save(update_fields=("status", "cancelled_at", "updated_at"))
         return booking

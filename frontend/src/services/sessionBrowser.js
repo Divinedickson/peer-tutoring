@@ -1,4 +1,5 @@
 import { tutoringApi } from './tutoringApi.js'
+import { onAvailabilityChange } from './availabilityChanges.js'
 
 // Account-scoped, in-memory state. A separate instance is mounted per account.
 // Keeping orchestration here makes duplicate-click and refresh races testable.
@@ -9,6 +10,7 @@ export function createSessionBrowser(userId, api = tutoringApi) {
   let active = false
   let loading = null
   let submitting = null
+  let unsubscribe = null
   function update(patch) {
     snapshot = { ...snapshot, ...patch }
     listeners.forEach((listener) => listener())
@@ -20,7 +22,11 @@ export function createSessionBrowser(userId, api = tutoringApi) {
     update({ phase: 'loading', sessions: [], loadError: null })
     try {
       const sessions = await api.sessions(userId, controller.signal)
-      if (active && !controller.signal.aborted) update({ phase: 'ready', sessions })
+      if (active && !controller.signal.aborted) update({ phase: 'ready', sessions,
+        // A returned session is bookable again (for example after cancellation).
+        confirmed: Object.fromEntries(Object.entries(snapshot.confirmed).filter(([id]) => !sessions.some((session) => session.id === Number(id)))),
+        lastBooking: sessions.some((session) => session.id === snapshot.lastBooking?.session) ? null : snapshot.lastBooking,
+      })
     } catch (error) {
       if (active && !controller.signal.aborted) update({ phase: 'error', sessions: [], loadError: error })
     }
@@ -28,9 +34,17 @@ export function createSessionBrowser(userId, api = tutoringApi) {
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
-    start: () => { active = true; return load() },
+    start: () => {
+      active = true
+      unsubscribe?.()
+      unsubscribe = onAvailabilityChange((changedUser) => {
+        if (changedUser === userId && snapshot.pendingSession === null) void load()
+      })
+      return load()
+    },
     stop: () => {
       active = false
+      unsubscribe?.()
       loading?.abort()
       submitting?.abort()
       update({ phase: 'loading', sessions: [], loadError: null, bookingError: null,

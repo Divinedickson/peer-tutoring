@@ -44,8 +44,8 @@ export default function TutorSessions({ auth, signInHref, onSignIn }) {
       {state.phase === 'ready' && state.sessions.length === 0 && <div className="student-account-card"><p role="status">You have no tutoring sessions yet.</p></div>}
       {state.phase === 'ready' && <div className="live-session-list">{state.sessions.map((session) => <article className="student-account-card live-session-card" key={session.id} aria-labelledby={`tutor-session-${session.id}`}>
         <p className="booking-eyebrow">{session.course_code} · Session ID: {session.id}</p>
-        <h2 id={`tutor-session-${session.id}`}>{session.topic}</h2><p>{session.course_title}</p>
-        <dl><div><dt>Status</dt><dd>{statusLabels[session.status]}</dd></div><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
+        <h2 id={`tutor-session-${session.id}`}>{session.topic}</h2><p className="live-session-course">{session.course_title}</p>
+        <dl><div><dt>Status</dt><dd><span className="live-session-status" data-status={session.status}>{statusLabels[session.status]}</span></dd></div><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
           <div><dt>Starts ({timeZone})</dt><dd><time dateTime={session.start_at}>{formatLiveSessionTime(session.start_at, timeZone)}</time></dd></div>
           <div><dt>Ends ({timeZone})</dt><dd><time dateTime={session.end_at}>{formatLiveSessionTime(session.end_at, timeZone)}</time></dd></div></dl>
         <TutorMeetingLink session={session} />

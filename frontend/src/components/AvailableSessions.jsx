@@ -29,7 +29,14 @@ export default function AvailableSessions({ auth, signInHref, onSignIn, myBookin
   useEffect(() => {
     if (!userId) return
     browser.start()
-    return browser.stop
+    const refresh = () => { if (document.visibilityState !== 'hidden') void browser.refresh() }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+      browser.stop()
+    }
   }, [browser, userId])
   useEffect(() => {
     if (state.lastBooking || state.bookingError || state.loadError) feedback.current?.focus()
@@ -65,8 +72,9 @@ export function SessionAvailability({ sessions, grouped, query = '', timeZone, b
     return <article className={nested ? 'live-session-card live-tutor-session' : 'student-account-card live-session-card'} key={session.id} aria-labelledby={`live-session-${session.id}`}>
       <p className="booking-eyebrow">{session.course_code} - {session.university_name}</p>
       <Heading id={`live-session-${session.id}`}>{session.topic}</Heading>
-      <p>{session.course_title}</p>
-      <dl>{!nested && <div><dt>Tutor</dt><dd>{session.tutor_name}</dd></div>}<div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
+      <p className="live-session-course">{session.course_title}</p>
+      <p className="live-session-tutor">Tutor <strong>{session.tutor_name}</strong></p>
+      <dl><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
         <div><dt>Starts ({timeZone})</dt><dd><time dateTime={session.start_at}>{formatLiveSessionTime(session.start_at, timeZone)}</time></dd></div>
         <div><dt>Ends ({timeZone})</dt><dd><time dateTime={session.end_at}>{formatLiveSessionTime(session.end_at, timeZone)}</time></dd></div></dl>
       <button className="application-primary" type="button" disabled={busy || signinRequired || Boolean(confirmed[session.id])} onClick={() => onBook(session.id)} aria-label={confirmed[session.id] ? `Booked ${session.topic}` : `Book ${session.topic}`}>

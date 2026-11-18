@@ -1,7 +1,7 @@
 // Shared account-scoped orchestration for the two live history screens.
 // Only a confirmed POST triggers the reload; displayed statuses never change
 // optimistically. No cancelled/expired records are filtered out of history.
-export function createCancellableHistory({ userId, recordsKey, read, cancel, cancellationError, confirmAttendance, rateBooking, attendanceRecords = (records) => records }) {
+export function createCancellableHistory({ userId, recordsKey, read, cancel, cancellationError, confirmAttendance, rateBooking, onCancelled, attendanceRecords = (records) => records }) {
   const initial = () => ({ phase: 'loading', [recordsKey]: [], error: null,
     pendingCancellation: null, lastCancellation: null, pendingAttendance: null, lastAttendance: null,
     pendingRating: null, lastRating: null })
@@ -50,6 +50,7 @@ export function createCancellableHistory({ userId, recordsKey, read, cancel, can
         const result = await cancel(userId, id, reason, controller.signal)
         if (!active || controller.signal.aborted) return false
         update({ lastCancellation: result })
+        onCancelled?.(userId)
         // Clear stale links while loading. A failed GET cannot undo success.
         await load()
         return true

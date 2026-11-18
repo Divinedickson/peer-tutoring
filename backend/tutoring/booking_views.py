@@ -63,8 +63,8 @@ class CancelBookingView(TutoringView):
             booking = cancel_booking(request.user, booking_id)
         except Booking.DoesNotExist:
             raise NotFound("Booking not found.") from None
-        except DjangoValidationError:
-            raise ValidationError({"detail": "Unable to cancel the booking. Please try again."}) from None
+        except DjangoValidationError as error:
+            raise ValidationError({"detail": error.messages}) from None
         result = booking_history(request.user).get(pk=booking.pk)
         # Cancelled records never grant meeting access. No eligibility check is
         # needed to serialize the owner's cancellation result.

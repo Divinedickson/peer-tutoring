@@ -46,7 +46,7 @@ test('owner history retains a valid meeting URL and attendance without changing 
   assert.deepEqual(owners[0].bookings, [attendee])
   assert.equal(Object.hasOwn(owners[1], 'meeting_url'), false)
   const [student] = await api.myBookings(7)
-  assert.equal(student.meeting_url, url) // Student policy still follows the server-supplied link, even after end.
+  assert.equal(student.meeting_url, undefined) // Ended student access is now withheld.
   assert.equal(student.can_confirm_attendance, false)
 })
 

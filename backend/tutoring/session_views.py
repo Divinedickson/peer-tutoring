@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.exceptions import NotFound, ValidationError
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch
 
 from .models import Booking, TutoringSession
 from .session_serializers import SessionDiscoverySerializer, SessionHistorySerializer, SessionOwnerSerializer, SessionSubmissionSerializer
@@ -20,7 +20,11 @@ class SessionView(TutoringView):
     http_method_names = ["get", "post"]
 
     def get(self, request):
-        sessions = with_tutor_ratings(browsable_sessions())
+        sessions = with_tutor_ratings(browsable_sessions()).alias(
+            viewer_booked=Exists(Booking.objects.filter(
+                session_id=OuterRef("pk"), student=request.user, status="confirmed",
+            )),
+        ).filter(viewer_booked=False)
         for parameter, field in (("course", "course_id"), ("university", "course__university_id")):
             if parameter in request.query_params:
                 value = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(request.query_params[parameter])

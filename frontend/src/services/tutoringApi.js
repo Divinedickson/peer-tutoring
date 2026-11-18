@@ -1,7 +1,7 @@
 import { authClient } from './authClient.js'
 import { readAttendance, readAttendees } from './attendance.js'
 import { readRating, readTutorRating } from './ratings.js'
-import { usableMeetingUrl } from '../utils/meetingLink.js'
+import { usableMeetingUrl, studentMeetingUrl } from '../utils/meetingLink.js'
 
 export class TutoringApiError extends Error {
   constructor(code, message, fields = {}) {
@@ -190,12 +190,12 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
             && /(?:Z|[+-]\d{2}:\d{2})$/.test(booking[key]) && Number.isFinite(Date.parse(booking[key]))))) {
         throw new TutoringApiError('contract', 'Could not read your booking history. Please refresh your bookings.')
       }
-      // Preserve all history and server statuses. Never infer meeting access
-      // from time/preview data; only use the URL supplied in this GET.
-      // Fail closed if a cancelled record unexpectedly includes a stale URL.
+      // Preserve history, but fail closed for stale cancelled/ended links.
+      // Django also withholds meeting_url at the scheduled end boundary.
       return data.map(({ id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, meeting_url, ...attendance }) => {
         const booking = { id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, ...readAttendance(attendance), ...readRating(attendance) }
-        if (status === 'confirmed' && session_status === 'scheduled' && usableMeetingUrl(meeting_url)) booking.meeting_url = meeting_url
+        const allowedUrl = studentMeetingUrl({ ...booking, meeting_url })
+        if (allowedUrl) booking.meeting_url = allowedUrl
         return booking
       })
     },
