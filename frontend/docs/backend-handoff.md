@@ -294,6 +294,13 @@ User-confirmed live browser results against Django:
 
 These manual results are separate from the 206 passing automated tests reported above. No additional HTTP statuses, IDs, meeting-link checks, or error-path results are inferred.
 
+Additional user-confirmed group capacity results on Find a Tutor:
+
+- After four students booked the same group session, the session was hidden from the fifth student.
+- After one student cancelled before the booking cutoff, the session reappeared and the fifth student booked the open seat.
+
+The verified full-capacity behavior is that the session is hidden, not that students see a **Full** badge on Find a Tutor. These are user-reported browser results; no additional HTTP statuses or direct fifth-booking rejection are inferred. No application tests were rerun for this documentation-only update.
+
 Reproduction steps and remaining browser checks:
 
 1. With Django and Vite running, sign in as the approved TEST101 tutor. Create a fresh session starting in the future, using a valid 30-90 minute interval, existing schedule gaps/limits, and a valid-format meeting URL. Confirm its saved session ID.
