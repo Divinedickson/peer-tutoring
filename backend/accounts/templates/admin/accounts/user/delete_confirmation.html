@@ -1,0 +1,33 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo;
+<a href="{{ users_url }}">Users</a> &rsaquo; <a href="{{ change_url }}">{{ original }}</a> &rsaquo; Delete</div>
+{% endblock %}
+{% block content %}
+{% if error %}<p class="errornote" role="alert">{{ error }}</p>{% endif %}
+<p>Permanently delete account <strong>{{ original }}</strong> (user #{{ original.pk }})?</p>
+<p>This cannot be undone. The records below include the user's bookings, attendance and ratings,
+and all bookings by other students in sessions owned by this tutor. Those students' accounts
+and unrelated records will remain. This is deletion, not cancellation; no cancellation emails are sent.</p>
+<h2>Records to delete</h2>
+<ul>{% for name, count in model_count %}<li>{{ name|capfirst }}: {{ count }}</li>{% endfor %}</ul>
+<ul id="deleted-objects">{{ deleted_objects|unordered_list }}</ul>
+{% if cleared_reviews %}
+<h2>Reviews to keep with reviewer cleared</h2>
+<p>Only the reviewer reference is cleared. Review notes, timestamps and decisions remain.</p>
+<ul>{{ cleared_reviews|unordered_list }}</ul>
+{% endif %}
+{% if protected %}
+<p class="errornote">These additional protected records block deletion:</p>
+<ul>{{ protected|unordered_list }}</ul>
+{% else %}
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="confirmation" value="{{ confirmation }}">
+  <div class="submit-row">
+    <input type="submit" value="Yes, permanently delete this account">
+    <a href="{{ change_url }}" class="closelink">Keep account</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
