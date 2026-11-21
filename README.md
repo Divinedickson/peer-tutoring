@@ -24,6 +24,8 @@ Provide free peer tutoring through individual and group sessions.
 
 Read the [engineering walkthrough](docs/engineering_walkthrough.md) for a beginner-friendly explanation of the implemented backend, frontend boundary, authentication flows, university models, and testing.
 
+Read the [StudyCircle Assistant guide](docs/studycircle-assistant.md) for the signed-in chat drawer, request flow, provider setup, live session search, and verification checklist.
+
 ## Progress
 
 Requirements and initial database design are completed; implementation setup is beginning.
