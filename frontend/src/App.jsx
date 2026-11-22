@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import Header from './components/Header.jsx'
+import Assistant from './components/Assistant.jsx'
 import SignIn from './components/SignIn.jsx'
 import CreateAccount from './components/CreateAccount.jsx'
 import CreateSession from './components/CreateSession.jsx'
@@ -12,27 +13,12 @@ import useStudentProfile from './hooks/useStudentProfile.js'
 import useAuth from './hooks/useAuth.js'
 import BrowseCourses from './components/BrowseCourses.jsx'
 import BecomeTutor from './components/BecomeTutor.jsx'
-import BookingPanel from './components/BookingPanel.jsx'
-import MySessions from './components/MySessions.jsx'
 import AppLink from './components/AppLink.jsx'
 import useAppNavigation from './hooks/useAppNavigation.js'
 import useMotionPreference from './hooks/useMotionPreference.js'
 import useThemePreference from './hooks/useThemePreference.js'
 import { navigationHref } from './utils/navigation.js'
-import { schoolSearchKey } from './utils/schoolSelection.js'
-import { getTopicSelectionIssue } from './utils/bookingTopics.js'
-import { createExampleBookings } from './data/bookingExamples.js'
-import { createPreviewRequest, getBookingStatus, getSessionRequestIssue, loadPreviewRequests, savePreviewRequests } from './utils/bookingPreview.js'
-import { courses } from './data/courses.js'
-import { tutors } from './data/tutors.js'
-import { universities } from './data/filterOptions.js'
-import { defaultTutorFilters, formatTutorSessions } from './utils/tutorFilters.js'
 import './App.css'
-
-const coursesById = Object.fromEntries(courses.map((course) => [course.id, course]))
-const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-const timeZoneLabel = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longGeneric' })
-  .formatToParts(new Date()).find((part) => part.type === 'timeZoneName').value
 
 function MissingPage({ profile, hrefForPage, onNavigate }) {
   return (
@@ -54,35 +40,16 @@ function App() {
   const motion = useMotionPreference()
   const theme = useThemePreference()
   const navigation = useAppNavigation()
-  const { activePage, profileId, profileSection, browseQuery, browseCategory, sessionsView, showExamples } = navigation.state
-  // URL school fields are legacy search preferences, never account identity.
-  const sampleSchool = studentProfile.verified ? universities.find((school) => schoolSearchKey(school.name) === schoolSearchKey(studentProfile.schoolName)) : null
-  const learnerSchoolId = studentProfile.verified ? sampleSchool?.id || 'other' : ''
-  const learnerSchoolName = studentProfile.verified ? studentProfile.schoolName : ''
-  const [requests, setRequests] = useState(loadPreviewRequests)
-  const requestsRef = useRef(requests)
-  const [storageAvailable, setStorageAvailable] = useState(true)
-  const [exampleBookings] = useState(() => createExampleBookings(tutors))
-  const [now, setNow] = useState(() => new Date())
+  const { activePage, profileId } = navigation.state
   const browseHeadingRef = useRef(null)
-  const sessionsHeadingRef = useRef(null)
   const signInHeadingRef = useRef(null)
-  const context = { timeZone, now, learnerSchoolId, learnerSchoolName }
-  const displayTutors = formatTutorSessions(tutors, context)
-  const tutorsById = Object.fromEntries(displayTutors.map((tutor) => [tutor.id, tutor]))
-  const openedTutor = activePage === 'sessions' && profileId && Object.hasOwn(tutorsById, profileId) ? tutorsById[profileId] : null
-  const missingPage = activePage === 'not-found' || Boolean(profileId && !openedTutor)
+  const missingPage = activePage === 'not-found' || Boolean(profileId)
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 30000)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  useEffect(() => {
-    const title = missingPage ? 'Page unavailable' : activePage === 'mySessions' ? 'My Sessions' : activePage === 'myBookings' ? 'My Bookings' : activePage === 'availableSessions' ? 'Available sessions' : activePage === 'createSession' ? 'Create session' : openedTutor ? `${openedTutor.name} · ${coursesById[openedTutor.courseId].name}`
-      : activePage === 'register' ? 'Create account' : activePage === 'verify' ? 'Verify school email' : activePage === 'student' ? 'Student school details' : activePage === 'signin' ? 'Sign in' : activePage === 'browse' ? 'Browse courses' : activePage === 'sessions' ? 'My sessions' : activePage === 'teach' ? 'Become a tutor' : 'Find a tutor'
-    document.title = `${title} | StudyCircle`
-  }, [activePage, openedTutor?.id, missingPage])
+    const title = missingPage ? 'Page unavailable' : activePage === 'mySessions' ? 'My Sessions' : activePage === 'myBookings' ? 'My Bookings' : activePage === 'availableSessions' ? 'Available sessions' : activePage === 'createSession' ? 'Create session'
+      : activePage === 'register' ? 'Create account' : activePage === 'verify' ? 'Verify school email' : activePage === 'student' ? 'Student school details' : activePage === 'signin' ? 'Sign in' : activePage === 'browse' ? 'Browse courses' : activePage === 'sessions' ? 'My Bookings' : activePage === 'teach' ? 'Become a tutor' : 'Find a tutor'
+    document.title = `${activePage === 'assistant' ? 'Assistant' : title} | StudyCircle`
+  }, [activePage, missingPage])
 
   useEffect(() => {
     if (activePage === 'signin' && auth.user) navigation.completeSignIn()
@@ -92,63 +59,10 @@ function App() {
     return navigationHref({ ...navigation.state, activePage, profileId: '', signInReturnTo: ['signin', 'register', 'verify'].includes(navigation.state.activePage) ? navigation.state.signInReturnTo : navigationHref(navigation.state) })
   }
 
-  function getTutorHref(tutorId, section = 'profile') {
-    return navigationHref({ ...navigation.state, activePage: activePage === 'sessions' ? 'sessions' : 'tutors', profileId: tutorId, profileSection: section })
-  }
-
-  function getCourseHref(courseId) {
-    return navigationHref({ ...navigation.state, activePage: 'tutors', profileId: '', selectedCourseId: courseId, selectedTutorId: '', searchInput: '', filters: defaultTutorFilters })
-  }
-
-  function openTutor(tutor, section = 'profile') {
-    navigation.update({ profileId: tutor.id, profileSection: section }, { push: true, profile: true })
-  }
-
-  function commitRequests(nextRequests) {
-    requestsRef.current = nextRequests
-    setStorageAvailable(savePreviewRequests(nextRequests))
-    setRequests(nextRequests)
-  }
-
-  async function requestSession(tutor, session, note, { signal, learningFocus } = {}) {
-    // The future API adapter can replace this local operation. No network request
-    // or artificial waiting time is introduced for the preview.
-    await Promise.resolve()
-    if (signal?.aborted) return { aborted: true }
-    const originalTutor = tutors.find((profile) => profile.id === tutor.id)
-    const issue = getSessionRequestIssue(originalTutor, session, requestsRef.current, new Date())
-    if (issue) { setNow(new Date()); return { error: issue.message, code: issue.code } }
-    const topicIssue = getTopicSelectionIssue(originalTutor.courseId, learningFocus)
-    if (topicIssue) return { error: topicIssue, code: 'topics-required' }
-    const booking = createPreviewRequest(originalTutor, session, note, { learningFocus })
-    commitRequests([...requestsRef.current, booking])
-    return { booking }
-  }
-
-  function withdrawRequest(id) {
-    const booking = requestsRef.current.find((request) => request.id === id)
-    if (!booking || getBookingStatus(booking) !== 'pending') return false
-    commitRequests(requestsRef.current.map((request) => request.id === id ? { ...request, status: 'cancelled' } : request))
-    return true
-  }
-
-  function browseOtherCourses() {
-    navigation.update({ profileId: '', activePage: 'browse', browseQuery: '', browseCategory: '' }, { push: true, intent: 'top' })
-  }
-
-  function viewMySessions() {
-    navigation.update({ profileId: '', activePage: 'sessions', sessionsView: 'pending' }, { push: true, intent: 'top' })
-  }
-
   function navigatePage(nextPage) {
     if (['signin', 'register', 'verify'].includes(nextPage)) { navigation.beginAccountAccess(nextPage); return }
     navigation.update({ activePage: nextPage, profileId: '' }, { push: nextPage !== activePage || Boolean(profileId), intent: 'top' })
   }
-
-  function selectDirectoryCourse(courseId) {
-    navigation.update({ activePage: 'tutors', profileId: '', selectedCourseId: courseId, selectedTutorId: '', searchInput: '', filters: defaultTutorFilters }, { push: true, intent: 'results' })
-  }
-
 
   return (
     <div className="app-shell">
@@ -160,6 +74,8 @@ function App() {
           <CreateAccount signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} headingRef={signInHeadingRef} />
         ) : activePage === 'verify' ? (
           <VerifyStudentEmail signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} onVerified={studentProfile.refresh} />
+        ) : activePage === 'assistant' ? (
+          <p role="status">Opening Assistant...</p>
         ) : activePage === 'createSession' ? (
           <CreateSession key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} />
         ) : activePage === 'availableSessions' ? (
@@ -173,65 +89,17 @@ function App() {
         ) : activePage === 'tutors' ? (
           <AvailableSessions key={auth.user?.id || 'guest'} view="tutors" auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} myBookingsHref={hrefForPage('myBookings')} onMyBookings={() => navigatePage('myBookings')} schoolStatusHref={hrefForPage('student')} onSchoolStatus={() => navigatePage('student')} />
         ) : activePage === 'sessions' ? (
-          <MySessions
-            requests={requests}
-            examples={exampleBookings}
-            showExamples={showExamples}
-            onToggleExamples={() => navigation.update({ showExamples: !showExamples })}
-            view={sessionsView}
-            onViewChange={(sessionsView) => navigation.update({ sessionsView })}
-            tutorsById={tutorsById}
-            coursesById={coursesById}
-            timeZone={timeZone}
-            timeZoneLabel={timeZoneLabel}
-            now={now}
-            headingRef={sessionsHeadingRef}
-            storageAvailable={storageAvailable}
-            onOpenTutor={openTutor}
-            getTutorHref={getTutorHref}
-            onWithdraw={withdrawRequest}
-            onFindTutor={() => navigatePage('tutors')}
-          />
+          <MyBookings key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} />
         ) : activePage === 'browse' ? (
-          <BrowseCourses
-            courses={courses}
-            tutors={tutors}
-            query={browseQuery}
-            onQueryChange={(browseQuery) => navigation.update({ browseQuery })}
-            category={browseCategory}
-            onCategoryChange={(browseCategory) => navigation.update({ browseCategory })}
-            onSelectCourse={selectDirectoryCourse}
-            getCourseHref={getCourseHref}
-            headingRef={browseHeadingRef}
-          />
+          <BrowseCourses key={auth.user?.id || 'guest'} auth={auth}
+            signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn}
+            headingRef={browseHeadingRef} />
         ) : (
           <BecomeTutor key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} schoolStatusHref={hrefForPage('student')} onSchoolStatus={() => navigatePage('student')} createSessionHref={hrefForPage('createSession')} onCreateSession={() => navigatePage('createSession')} />
         )}
       </main>
-      {openedTutor && (
-        <BookingPanel
-          key={`${navigation.entryId}:${openedTutor.id}`}
-          tutor={openedTutor}
-          course={coursesById[openedTutor.courseId]}
-          initialSection={profileSection}
-          draftKey={navigation.entryId}
-          initialScroll={navigation.panelScroll}
-          onPanelScroll={navigation.rememberPanelScroll}
-          profileUrl={new URL(getTutorHref(openedTutor.id), window.location.origin).href}
-          onSectionChange={(section) => navigation.update({ profileSection: section === 'profile' ? 'profile' : 'sessions' })}
-          timeZone={timeZone}
-          timeZoneLabel={timeZoneLabel}
-          now={now}
-          requests={requests}
-          onCreateRequest={requestSession}
-          onClose={navigation.closeProfile}
-          onViewMySessions={viewMySessions}
-          onBrowseCourses={browseOtherCourses}
-          signInHref={hrefForPage('signin')}
-          onSignIn={navigation.beginSignIn}
-          signedIn={Boolean(auth.user)}
-        />
-      )}
+      <Assistant key={auth.user?.id || 'guest'} auth={auth} onSignIn={navigation.beginSignIn}
+        legacyRoute={activePage === 'assistant'} onLegacyHandled={() => navigation.update({ activePage: 'tutors', profileId: '' })} />
     </div>
   )
 }

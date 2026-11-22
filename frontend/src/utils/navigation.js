@@ -4,7 +4,7 @@ import { filterOptions, universities } from '../data/filterOptions.js'
 import { defaultTutorFilters } from './tutorFilters.js'
 import { boundedSchoolName, hasLearnerSchool, unlistedSchoolId } from './schoolSelection.js'
 
-export const pagePaths = { tutors: '/tutors', browse: '/courses', sessions: '/sessions', mySessions: '/my-sessions', myBookings: '/my-bookings', availableSessions: '/available-sessions', createSession: '/create-session', teach: '/become-a-tutor', signin: '/sign-in', register: '/create-account', verify: '/verify-student-email', student: '/student-status' }
+export const pagePaths = { assistant: '/assistant', tutors: '/tutors', browse: '/courses', sessions: '/sessions', mySessions: '/my-sessions', myBookings: '/my-bookings', availableSessions: '/available-sessions', createSession: '/create-session', teach: '/become-a-tutor', signin: '/sign-in', register: '/create-account', verify: '/verify-student-email', student: '/student-status' }
 export const defaultNavigation = {
   activePage: 'tutors', profileId: '', profileSection: 'profile',
   searchInput: '', selectedCourseId: '', selectedTutorId: '', filters: defaultTutorFilters,
@@ -21,7 +21,7 @@ export function safeSignInReturn(value) {
   if (typeof value !== 'string' || value.length > 4000 || !value.startsWith('/') || value.startsWith('//') || value.includes('\\') || /[\u0000-\u001f]/.test(value)) return '/tutors'
   try {
     const url = new URL(value, 'http://local.invalid')
-    if (url.origin !== 'http://local.invalid' || url.hash || !/^\/(?:tutors(?:\/[^/]+)?|courses|sessions|my-sessions|my-bookings|available-sessions|create-session|become-a-tutor|student-status)\/?$/.test(url.pathname)) return '/tutors'
+    if (url.origin !== 'http://local.invalid' || url.hash || !/^\/(?:tutors(?:\/[^/]+)?|courses|sessions|my-sessions|my-bookings|available-sessions|create-session|become-a-tutor|student-status|assistant)\/?$/.test(url.pathname)) return '/tutors'
     return url.pathname + url.search
   } catch { return '/tutors' }
 }

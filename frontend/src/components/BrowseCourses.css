@@ -198,7 +198,7 @@
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
-.directory-course-card:hover {
+.directory-course-card:not(.live-course-card):hover {
   border-color: #c6c3eb;
   box-shadow: 0 6px 20px #29324d0c;
 }
@@ -355,3 +355,12 @@
     transition: none;
   }
 }
+
+/* Live directory: real course metadata, independent of session availability. */
+.live-course-card { height: 100%; cursor: default; }
+.live-course-code { margin: 0 0 8px; color: var(--color-brand); font-weight: 650; }
+.live-course-card .directory-course-name { margin: 0 0 8px; }
+.live-course-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
+.live-course-filters select { max-width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid var(--color-control-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); font: inherit; }
+.live-course-filters select:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+@media (max-width: 600px) { .live-course-filters label, .live-course-filters select { width: 100%; } }

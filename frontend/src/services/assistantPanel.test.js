@@ -1,0 +1,97 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createAssistantApi as makeAssistantApi } from './assistantApi.js'
+import { createAssistantPanel } from './assistantPanel.js'
+
+const createAssistantApi = (options) => makeAssistantApi({ auth: { getSnapshot: () => ({ user: { id: 1 } }), getAccessToken: async () => 'placeholder' }, ...options })
+
+test('session search attaches the existing JWT and rejects an account switch', async () => {
+  let user = { id: 1 }
+  let switchAccount = false
+  const api = createAssistantApi({
+    auth: { getSnapshot: () => ({ user }), getAccessToken: async () => 'test-placeholder' },
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.headers.Authorization, 'Bearer test-placeholder')
+      if (switchAccount) user = { id: 2 }
+      return new Response(JSON.stringify({ reply: 'Sessions' }))
+    },
+  })
+  assert.equal(await api.ask('Any tutoring available for TEST101?'), 'Sessions')
+  switchAccount = true
+  await assert.rejects(api.ask('Find sessions for TEST101'), /Could not get a reply/)
+})
+
+test('signed-out search shows the server sign-in reply', async () => {
+  const api = createAssistantApi({
+    auth: { getSnapshot: () => ({ user: null }) },
+    fetchImpl: async () => new Response(JSON.stringify({ reply: 'Sign in to search for tutoring sessions.' }), { status: 401 }),
+  })
+  await assert.rejects(api.ask('Find sessions for TEST101'), /sign in again/)
+})
+
+test('assistant uses the existing relative API setup and reads only reply', async () => {
+  const api = createAssistantApi({ fetchImpl: async (url, options) => {
+    assert.equal(url, '/api/assistant/chat/')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.mode, 'same-origin')
+    assert.equal(options.headers['Content-Type'], 'application/json')
+    assert.deepEqual(JSON.parse(options.body), { message: 'How do I become a tutor?' })
+    return new Response(JSON.stringify({ reply: 'Server reply', ignored: true }))
+  } })
+  assert.equal(await api.ask('How do I become a tutor?'), 'Server reply')
+})
+
+test('HTTP, network, JSON and invalid reply failures produce a clear error', async () => {
+  for (const fetchImpl of [
+    async () => new Response('{}', { status: 400 }),
+    async () => new Response('{}', { status: 503 }),
+    async () => { throw new Error('Offline') },
+    async () => new Response('not json'),
+    ...[{}, { reply: 123 }, { reply: ' ' }].map((body) => async () => new Response(JSON.stringify(body))),
+  ]) await assert.rejects(createAssistantApi({ fetchImpl }).ask('question'), /Could not get a reply/)
+})
+
+test('a timeout aborts the request so the form can recover', async () => {
+  const api = createAssistantApi({ timeoutMs: 5, fetchImpl: (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('Timeout')), { once: true })
+  }) })
+  await assert.rejects(api.ask('question'), /Could not get a reply/)
+})
+
+test('multiple turns stay ordered, duplicate clicks blocked, failed replies retry without duplicate messages', async () => {
+  let complete, fail = false
+  const panel = createAssistantPanel({ ask: (question) => fail ? Promise.reject(new Error('offline')) : new Promise((resolve) => { complete = () => resolve(`Reply to ${question}`) }) })
+  panel.start()
+  await panel.send()
+  assert.equal(panel.getSnapshot().messages.length, 0)
+  panel.setQuestion('first')
+  const first = panel.send()
+  await panel.send()
+  assert.equal(panel.getSnapshot().messages.length, 1)
+  complete(); await first
+  panel.setQuestion('second'); fail = true; await panel.send()
+  assert.equal(panel.getSnapshot().messages.length, 3)
+  assert.ok(panel.getSnapshot().failed)
+  fail = false
+  const retry = panel.retry(); complete(); await retry
+  assert.deepEqual(panel.getSnapshot().messages.map(({ role, text }) => [role, text]), [
+    ['student', 'first'], ['assistant', 'Reply to first'], ['student', 'second'], ['assistant', 'Reply to second'],
+  ])
+})
+
+test('account unmount clears transcript and ignores late replies after restart', async () => {
+  let complete
+  const panel = createAssistantPanel({ ask: () => new Promise((resolve) => { complete = resolve }) })
+  panel.start(); panel.setQuestion('private'); const pending = panel.send()
+  panel.stop(); panel.start(); complete('old reply'); await pending
+  assert.deepEqual(panel.getSnapshot().messages, [])
+  assert.equal(panel.getSnapshot().question, '')
+})
+
+
+test('assistant permission and sign-in failures give next steps without raw response details', async () => {
+  for (const [status, message] of [[401, /sign in again/], [403, /school details/], [429, /wait a moment/]]) {
+    const api = createAssistantApi({ fetchImpl: async () => new Response(JSON.stringify({ detail: 'internal diagnostics' }), { status }) })
+    await assert.rejects(api.ask('Find tutoring sessions'), message)
+  }
+})

@@ -26,9 +26,9 @@ test('attendance sends an authenticated empty POST and exposes only confirmation
 })
 
 test('history parses per-booking attendance and private tutor attendee records without emails', async () => {
-  const attendee = { id: 2, student: 7, student_name: 'Student', status: 'confirmed', ...attendance }
+  const attendee = { id: 2, student_name: 'Student', status: 'confirmed', ...attendance }
   const api = createTutoringApi({ auth, fetchImpl: async (path) => json(path.includes('bookings/mine') ? [booking] : [
-    { id: 3, course_code: 'TEST101', course_title: 'Test', topic: 'Practice', session_type: 'group', start_at: booking.start_at, end_at: booking.end_at, status: 'scheduled', bookings: [{ ...attendee, email: 'private', meeting_url: 'private' }] },
+    { id: 3, course_code: 'TEST101', course_title: 'Test', topic: 'Practice', session_type: 'group', start_at: booking.start_at, end_at: booking.end_at, status: 'scheduled', bookings: [{ ...attendee, student: 7, email: 'private', meeting_url: 'private' }] },
   ]) })
   assert.equal((await api.myBookings(7))[0].can_confirm_attendance, true)
   assert.deepEqual((await api.mySessions(7))[0].bookings, [attendee])

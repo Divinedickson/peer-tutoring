@@ -272,5 +272,5 @@ class JWTAPITests(APITestCase):
 
     def test_public_registration_and_verification_ignore_invalid_bearer(self):
         self.client.credentials(HTTP_AUTHORIZATION="Bearer invalid")
-        self.assertEqual(self.client.post(reverse("accounts:register"), {}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(reverse("accounts:student-register"), {}, format="json").status_code, 400)
         self.assertEqual(self.client.post(reverse("accounts:verify-email"), {}, format="json").status_code, 400)

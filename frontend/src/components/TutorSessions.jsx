@@ -35,7 +35,7 @@ export default function TutorSessions({ auth, signInHref, onSignIn }) {
   }
 
   return <section className="student-account-page" aria-labelledby="page-title">
-    <div className="student-account-intro"><span className="booking-eyebrow">Your tutoring</span><h1 id="page-title" tabIndex={-1} ref={heading}>My Sessions</h1><p>Sessions you offer as a tutor, including expired and cancelled records. Times are shown in <strong>{timeZone}</strong>.</p></div>
+    <div className="student-account-intro"><span className="booking-eyebrow">Your tutoring</span><h1 id="page-title" tabIndex={-1} ref={heading}>My Sessions</h1><p>Sessions you offer as a tutor, including expired and cancelled sessions. Times are shown in <strong>{timeZone}</strong>.</p></div>
     {!userId ? <div className="student-account-card student-confirmation"><p role="status">{auth.phase === 'checking' ? 'Checking your sign-in…' : 'Sign in to see your tutoring sessions.'}</p>{auth.phase !== 'checking' && <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink>}</div> : <>
       <div className="live-session-toolbar"><p>Your saved tutoring history. Upcoming scheduled sessions can be cancelled with a reason.</p><button className="application-secondary" type="button" disabled={state.phase === 'loading' || (state.pendingCancellation !== null || state.pendingAttendance !== null)} onClick={history.refresh}>Refresh sessions</button></div>
       {state.lastAttendance && <p className="student-account-notice" role="status">Attendance confirmation saved for booking {state.lastAttendance.id}.</p>}
@@ -44,7 +44,7 @@ export default function TutorSessions({ auth, signInHref, onSignIn }) {
       {state.phase === 'loading' && <p role="status">Loading your tutoring sessions…</p>}
       {state.phase === 'ready' && state.sessions.length === 0 && <div className="student-account-card"><p role="status">You have no tutoring sessions yet.</p></div>}
       {state.phase === 'ready' && <div className="live-session-list">{state.sessions.map((session) => <article className="student-account-card live-session-card" key={session.id} aria-labelledby={`tutor-session-${session.id}`}>
-        <p className="booking-eyebrow">{session.course_code} · Session ID: {session.id}</p>
+        <p className="booking-eyebrow">{session.course_code} · Session {session.id}</p>
         <h2 id={`tutor-session-${session.id}`}>{session.topic}</h2><p className="live-session-course">{session.course_title}</p>
         <dl><div><dt>Status</dt><dd><span className="live-session-status" data-status={session.status}>{statusLabels[session.status]}</span></dd></div><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
           <div><dt>Starts ({timeZone})</dt><dd><time dateTime={session.start_at}>{formatLiveSessionTime(session.start_at, timeZone)}</time></dd></div>

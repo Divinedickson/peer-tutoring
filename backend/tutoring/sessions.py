@@ -80,6 +80,15 @@ def valid_tutor_sessions():
     ).filter(_email_at__gt=0).filter(Exists(approved), Exists(domain)).select_related("tutor", "course__university")
 
 
+def sessions_for_viewer(user):
+    """Discovery visibility shared by the session API and assistant."""
+    return browsable_sessions().alias(
+        viewer_booked=Exists(Booking.objects.filter(
+            session_id=OuterRef("pk"), student=user, status="confirmed",
+        )),
+    ).filter(viewer_booked=False)
+
+
 def browsable_sessions():
     now = timezone.now()
     capacity = Case(When(session_type=TutoringSession.Type.GROUP, then=Value(4)), default=Value(1))

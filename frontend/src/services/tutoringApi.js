@@ -52,8 +52,8 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       : path.endsWith('/cancel')
       ? 'Could not confirm the cancellation. Refresh your history to check its current status before retrying. The request will not be sent again automatically.'
       : booking
-      ? 'Could not confirm whether your booking was saved. Check with Django before retrying; the request will not be sent again automatically.'
-      : 'Could not confirm whether the session was saved. Your values are retained. Check with Django before retrying to avoid a duplicate.'
+      ? 'Could not confirm whether your booking was saved. Open My Bookings and refresh before trying again.'
+      : 'Could not confirm whether the session was saved. Your values are retained. Open My Sessions and refresh before trying again.'
     const controller = new AbortController()
     const abort = () => controller.abort()
     const checkAccount = () => {
@@ -77,7 +77,7 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       checkAccount()
       if (response.status === 401) throw new TutoringApiError('signin', 'Your sign-in has expired. Please sign in again.')
       let data
-      try { data = await response.json() } catch { throw new TutoringApiError('unavailable', body === undefined ? 'The tutoring service returned an unexpected response.' : uncertain) }
+      try { data = await response.json() } catch { throw new TutoringApiError('unavailable', body === undefined ? 'Could not load your sessions. Refresh to try again.' : uncertain) }
       checkAccount()
       if (!response.ok) {
         if ([400, 403, 404].includes(response.status)) {
@@ -104,6 +104,15 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
     }
   }
   return {
+    courses: async (userId, signal) => {
+      const data = await request('courses', userId, { signal })
+      if (!Array.isArray(data) || data.some((course) => !Number.isSafeInteger(course?.id) || course.id <= 0
+          || !Number.isSafeInteger(course.university) || course.university <= 0
+          || !['code', 'title', 'university_name'].every((key) => typeof course[key] === 'string' && course[key].trim()))) {
+        throw new TutoringApiError('contract', 'Could not read the course directory. Please refresh courses.')
+      }
+      return data.map(({ id, university, university_name, code, title }) => ({ id, university, university_name, code, title }))
+    },
     rateBooking: async (userId, bookingId, rating, signal) => {
       if (!Number.isSafeInteger(bookingId) || bookingId <= 0 || !Number.isInteger(rating) || rating < 1 || rating > 5) {
         throw new TutoringApiError('validation', 'Choose a booking and a star rating from 1 to 5.')
@@ -228,7 +237,7 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       if (!Number.isSafeInteger(sessionId) || sessionId <= 0) throw new TutoringApiError('validation', 'Choose a valid session.')
       const data = await request('bookings', userId, { body: { session: sessionId }, signal })
       if (!Number.isSafeInteger(data?.id) || data.id <= 0 || data.session !== sessionId || data.status !== 'confirmed') {
-        throw new TutoringApiError('contract', 'Could not confirm the saved booking. Check with Django before submitting again.')
+        throw new TutoringApiError('contract', 'Could not confirm your booking. Open My Bookings and refresh before trying again.')
       }
       // Booking history/meeting access are read separately from bookings/mine.
       return { id: data.id, session: data.session, status: data.status }
@@ -244,7 +253,7 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
     createSession: async (userId, payload, signal) => {
       const data = await request('sessions', userId, { body: payload, signal })
       if (!Number.isSafeInteger(data?.id) || data.id <= 0 || data.status !== 'scheduled') {
-        throw new TutoringApiError('contract', 'Could not confirm the saved session. Check with Django before submitting again.')
+        throw new TutoringApiError('contract', 'Could not confirm your session. Open My Sessions and refresh before trying again.')
       }
       return data
     },

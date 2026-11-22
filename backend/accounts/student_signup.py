@@ -24,7 +24,7 @@ INVALID = "Invalid or expired student email verification token."
 
 class SignupPending(APIException):
     status_code = 503
-    default_detail = {"code": "signup_pending", "detail": "Signup was saved but its response is not ready. Retry with the same Idempotency-Key or request a new verification link."}
+    default_detail = {"code": "signup_pending", "detail": "Signup was saved but its response is not ready. Wait briefly and retry the same form, or request a new verification link."}
 
 
 def verification_token(signup):

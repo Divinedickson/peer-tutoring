@@ -32,5 +32,5 @@ class TutorAttendeeSerializer(AttendanceSerializer):
         return obj.student.get_full_name().strip() or "Student"
 
     class Meta(AttendanceSerializer.Meta):
-        fields = AttendanceSerializer.Meta.fields + ("student", "student_name", "status")
+        fields = AttendanceSerializer.Meta.fields + ("student_name", "status")
         read_only_fields = fields

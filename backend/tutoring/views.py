@@ -11,7 +11,7 @@ from .serializers import CourseSerializer, ApplicationResponseSerializer, Applic
 
 
 class UniversityEligible(BasePermission):
-    message = "Current verified university eligibility is required."
+    message = "Check your student school details and verify your school email before continuing."
 
     def has_permission(self, request, view):
         try:

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import RegisterView, VerifyEmailView
+from .views import VerifyEmailView
 from .jwt_views import CSRFView, LoginView, RefreshView, LogoutView, MeView
 from .student_views import StudentRegisterView, VerifyStudentEmailView, StudentResendView
 
@@ -16,6 +16,5 @@ urlpatterns = [
     path("refresh/", RefreshView.as_view(), name="refresh"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("me/", MeView.as_view(), name="me"),
-    path("register/", RegisterView.as_view(), name="register"),
     path("verify-email/", VerifyEmailView.as_view(), name="verify-email"),
 ]

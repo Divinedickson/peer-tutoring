@@ -31,7 +31,7 @@ test('tutor and student links share validation; missing or unusable URLs never b
 
 test('owner history retains a valid meeting URL and attendance without changing student meeting policy', async () => {
   const attendance = { student_attendance_confirmed_at: null, tutor_attendance_confirmed_at: null, attendance_confirmed: false, can_confirm_attendance: false }
-  const attendee = { id: 2, student: 7, student_name: 'Student', status: 'confirmed', ...attendance }
+  const attendee = { id: 2, student_name: 'Student', status: 'confirmed', ...attendance }
   const booking = { ...session, id: 2, session: 3, status: 'confirmed', session_status: 'scheduled', tutor_name: 'Tutor', ...attendance }
   const api = createTutoringApi({ auth: { getAccessToken: async () => 'test-access', getSnapshot: () => ({ user: { id: 7 } }) },
     fetchImpl: async (path, options) => {

@@ -1,0 +1,50 @@
+class AssistantRequestError extends Error {}
+
+import { authClient } from './authClient.js'
+
+export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), auth = authClient, timeoutMs = 12000 } = {}) {
+  return {
+    async ask(message, signal) {
+      const controller = new AbortController()
+      const abort = () => controller.abort()
+      if (signal?.aborted) throw new Error('Request cancelled.')
+      signal?.addEventListener('abort', abort, { once: true })
+      const timer = setTimeout(abort, timeoutMs)
+      try {
+        const userId = auth.getSnapshot().user?.id
+        if (!userId) throw new AssistantRequestError('Please sign in again to ask the Assistant.')
+        const token = await auth.getAccessToken()
+        const checkAccount = () => {
+          if (auth.getSnapshot().user?.id !== userId || controller.signal.aborted) throw new Error('Account changed.')
+        }
+        checkAccount()
+        // Same-origin /api requests use the existing Vite Django proxy locally.
+        // Every assistant request requires the existing JWT.
+        const response = await fetchImpl('/api/assistant/chat/', {
+          method: 'POST', mode: 'same-origin', credentials: 'same-origin',
+          cache: 'no-store', redirect: 'error', signal: controller.signal,
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ message }),
+        })
+        checkAccount()
+        if (response.status === 401) throw new AssistantRequestError('Please sign in again to ask the Assistant.')
+        if (response.status === 403) throw new AssistantRequestError('Check your student school details and verify your school email before searching for sessions.')
+        if (response.status === 429) throw new AssistantRequestError('Please wait a moment before sending another question.')
+        const data = await response.json()
+        checkAccount()
+        if (!response.ok) throw new Error('Could not send your question. Please try again.')
+        if (typeof data?.reply !== 'string' || !data.reply.trim()) throw new Error('Invalid reply.')
+        return data.reply
+      } catch (error) {
+        if (error instanceof AssistantRequestError) throw error
+        if (error.code === 'expired') throw new AssistantRequestError('Please sign in again to ask the Assistant.', { cause: error })
+        throw new Error('Could not get a reply. Check your connection and try again.', { cause: error })
+      } finally {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', abort)
+      }
+    },
+  }
+}
+
+export const assistantApi = createAssistantApi()

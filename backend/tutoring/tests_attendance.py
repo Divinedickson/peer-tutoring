@@ -111,6 +111,9 @@ class AttendanceTests(TutoringFixture):
         self.assertFalse(attendees[second.pk]["attendance_confirmed"])
         self.assertTrue(attendees[second.pk]["can_confirm_attendance"])
         self.assertNotIn("email", str(attendees))
+        for attendee in attendees.values():
+            self.assertNotIn("student", attendee)
+            self.assertNotIn("meeting_url", attendee)
         self.confirm(self.user)
         self.assertEqual(self.api.get(reverse("tutoring:sessions-mine")).data, [])
         history = self.api.get(reverse("tutoring:bookings-mine")).data

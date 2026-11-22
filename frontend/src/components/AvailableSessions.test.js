@@ -34,7 +34,7 @@ test('grouped session UI renders server courses/times and booking actions withou
     assert.match(unrated, /No ratings yet\./)
     const booked = renderToStaticMarkup(createElement(SessionAvailability, { ...props, confirmed: { 21: 31 } }))
     assert.match(booked, /disabled="" aria-label="Booked Exam practice"/)
-    assert.match(booked, /Booked - ID 31/)
+    assert.match(booked, />Booked<\/button>/)
     const empty = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [] }))
     assert.doesNotMatch(empty, /Live tutor|Book session|TEST101/)
     const partial = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [{ ...first, capacity: 4, confirmed_seats: 2 }] }))

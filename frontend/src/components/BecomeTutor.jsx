@@ -72,7 +72,7 @@ export default function BecomeTutor({ auth, signInHref, onSignIn, schoolStatusHr
             {application.status === 'approved' && <AppLink className="application-primary" href={createSessionHref} onNavigate={onCreateSession}>Create session</AppLink>}
           </article>
         })}</div>
-        <p className="student-field-hint">Applications are reviewed in Django Admin. Existing applications cannot be edited or resubmitted yet, including rejected applications.</p>
+        <p className="student-field-hint">An administrator reviews each application. Existing applications cannot be edited or resubmitted yet, including rejected applications.</p>
       </>}
     </>}
   </section>

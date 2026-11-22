@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     'accounts',
     'universities',
     'tutoring',
+    'assistant',
 ]
 
 MIDDLEWARE = [
@@ -165,3 +166,11 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Optional FAQ classification. Missing configuration keeps the local fallback.
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+ASSISTANT_PROVIDER = os.environ.get("ASSISTANT_PROVIDER", "groq" if GROQ_API_KEY else "openai").strip().lower()
+ASSISTANT_MODEL = os.environ.get(
+    "ASSISTANT_MODEL", "openai/gpt-oss-20b" if ASSISTANT_PROVIDER == "groq" else "gpt-4.1-mini"
+)

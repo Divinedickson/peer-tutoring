@@ -15,9 +15,9 @@ export function readAttendance(data, required = false) {
 export function readAttendees(data) {
   if (data === undefined) return undefined
   if (!Array.isArray(data) || data.some((row) => !Number.isSafeInteger(row?.id) || row.id <= 0
-      || !Number.isSafeInteger(row.student) || row.student <= 0 || typeof row.student_name !== 'string'
+      || typeof row.student_name !== 'string'
       || !['confirmed', 'cancelled'].includes(row.status))) {
     throw Object.assign(new Error('Could not read the attendee list. Refresh your sessions.'), { code: 'contract' })
   }
-  return data.map((row) => ({ id: row.id, student: row.student, student_name: row.student_name, status: row.status, ...readAttendance(row, true) }))
+  return data.map((row) => ({ id: row.id, student_name: row.student_name, status: row.status, ...readAttendance(row, true) }))
 }

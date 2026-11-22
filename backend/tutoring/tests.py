@@ -138,6 +138,14 @@ class TutoringModelTests(TutoringFixture):
 
 
 class TutoringAPITests(TutoringFixture):
+    def test_course_directory_keeps_courses_without_any_sessions_or_tutors(self):
+        from .models import TutoringSession
+        self.assertFalse(TutoringSession.objects.exists())
+        self.assertFalse(TutorCourseApproval.objects.exists())
+        response = self.api.get(reverse("tutoring:courses"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(self.course.pk, [row["id"] for row in response.data])
+
     def test_course_list_is_active_only_filterable_and_has_explicit_fields(self):
         Course.objects.create(university=self.university, code="HIDDEN", title="Inactive course", is_active=False)
         other = Course.objects.create(university=self.other_university, code="BIO 101", title="Biology")

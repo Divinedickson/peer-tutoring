@@ -78,6 +78,7 @@ class StudentSignupTests(TransactionTestCase):
         self.assertIsNotNone(member.eligibility_confirmed_at)
         self.assertEqual(member.student_year, "junior")
         self.assertEqual(member.university_email, user.email)
+        self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, [user.email])
         link = next(line for line in mail.outbox[0].body.splitlines() if line.startswith("http"))
         self.assertEqual(urlsplit(link).netloc, "localhost:5173")
@@ -87,6 +88,31 @@ class StudentSignupTests(TransactionTestCase):
         self.assertNotIn(self.payload["password"], json.dumps(StudentSignup.objects.values().get(), default=str))
         token = parse_qs(urlsplit(link).query)["token"][0]
         self.assertEqual(self.verify(token).status_code, 200)
+        user.refresh_from_db()
+        member.refresh_from_db()
+        self.assertTrue(user.email_verified)
+        self.assertTrue(member.email_verified)
+        self.assertIsNotNone(member.verified_at)
+
+    def test_retired_registration_url_is_404_without_creating_or_sending(self):
+        for method in (self.client.get, self.client.post):
+            self.assertEqual(method("/api/accounts/register/", self.payload, format="json").status_code, 404)
+        self.assertFalse(User.objects.exists())
+        self.assertFalse(UniversityMembership.objects.exists())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_existing_account_can_verify_legacy_token_and_sign_in_without_membership(self):
+        user = User.objects.create_user("existing@example.com", self.payload["password"])
+        token = generate_email_verification_token(user)
+        result = self.client.post("/api/accounts/verify-email/", {"token": token}, format="json")
+        self.assertEqual(result.status_code, 200)
+        csrf = self.client.get("/api/accounts/csrf/").data["csrfToken"]
+        login = self.client.post("/api/accounts/login/", {
+            "email": user.email, "password": self.payload["password"],
+        }, format="json", HTTP_X_CSRFTOKEN=csrf)
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.data["user"]["id"], user.pk)
+        self.assertFalse(UniversityMembership.objects.exists())
 
     def test_stable_replay_never_dispatches_again_and_different_payload_key_fails(self):
         first = self.register()
