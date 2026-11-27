@@ -56,6 +56,7 @@ export function createAuthClient({ fetchImpl = (...args) => globalThis.fetch(...
   let restoration = null
   let initialization = null
   let logout = null
+  let deletion = null
 
   function update(patch) {
     snapshot = Object.freeze({ ...snapshot, ...patch })
@@ -90,6 +91,12 @@ export function createAuthClient({ fetchImpl = (...args) => globalThis.fetch(...
       let data
       try { data = await response.json() } catch { throw new AuthError('unavailable', 'We couldn’t reach sign-in. Please try again.') }
       if (!response.ok) {
+        if (path === 'delete') {
+          if (response.status === 400) throw new AuthError('validation', 'Check your current password and confirm permanent deletion.')
+          if (response.status === 429) throw new AuthError('throttled', 'Too many attempts. Wait an hour before trying again.')
+          if (response.status === 409) throw new AuthError('changed', 'Your account changed. Review the confirmation and try again.')
+          if (response.status !== 401) throw new AuthError('unavailable', 'We could not confirm account deletion. Try again; if your account is already gone, sign-in will no longer work.')
+        }
         if (response.status === 401) throw new AuthError(path === 'login' ? 'credentials' : 'expired', path === 'login' ? 'The email or password is incorrect. Please try again.' : 'Please sign in again.')
         if (response.status === 403 && typeof data?.detail === 'string' && /csrf/i.test(data.detail)) throw new AuthError('csrf', 'We couldn’t complete sign-in. Please try again.')
         if (response.status === 400 && path === 'login') {
@@ -179,11 +186,36 @@ export function createAuthClient({ fetchImpl = (...args) => globalThis.fetch(...
     return logout
   }
 
+  function deleteAccount(userId, password, confirm) {
+    if (deletion) return deletion
+    const version = revision
+    if (!snapshot.user || snapshot.user.id !== userId || confirm !== true || !password) {
+      return Promise.reject(new AuthError('validation', 'Enter your current password and confirm deletion.'))
+    }
+    deletion = (async () => {
+      if (!access || expiresAt <= now() + 30000) await restore()
+      return exclusive(async () => {
+        if (revision !== version || snapshot.user?.id !== userId) throw new AuthError('expired', 'Your account changed. Please sign in again.')
+        const result = await request('delete', { method: 'POST', body: { password, confirm }, headers: { Authorization: `Bearer ${access}` } })
+        if (result.status !== 204) throw new AuthError('unavailable', 'We could not confirm account deletion. Please try again.')
+        if (revision !== version || snapshot.user?.id !== userId) return false
+        revision++
+        clear()
+        onAccountChange('signed-out')
+        return true
+      })
+    })().catch((error) => {
+      if (error.code === 'expired' && revision === version) { revision++; clear(); onAccountChange('signed-out') }
+      throw error
+    }).finally(() => { deletion = null })
+    return deletion
+  }
+
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
     initialize: () => initialization ||= restore(),
-    restore, signIn, signOut,
+    restore, signIn, signOut, deleteAccount,
     refreshIfNeeded: () => snapshot.user && expiresAt <= now() + 30000 ? restore() : Promise.resolve(snapshot.user),
     getAccessToken: async () => {
       if (!access || expiresAt <= now() + 30000) await restore()

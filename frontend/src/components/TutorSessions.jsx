@@ -13,12 +13,15 @@ import './AvailableSessions.css'
 const statusLabels = { scheduled: 'Scheduled', expired: 'Expired', cancelled: 'Cancelled' }
 
 // App keys this view by account ID, including after refresh restores sign-in.
-export default function TutorSessions({ auth, signInHref, onSignIn }) {
+export default function TutorSessions({ auth, signInHref, onSignIn, upcomingOnly = false, mySessionsHref, onMySessions }) {
   const userId = auth.user?.id
   const [history] = useState(() => createTutorSessionHistory(userId))
   const state = useSyncExternalStore(history.subscribe, history.getSnapshot)
   const heading = useRef(null)
   const feedback = useRef(null)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer) }, [])
+  const sessions = upcomingOnly ? state.sessions.filter((session) => session.status === 'scheduled' && Date.parse(session.end_at) > now).sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at)) : state.sessions
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
   useEffect(() => { heading.current?.focus() }, [])
@@ -35,15 +38,15 @@ export default function TutorSessions({ auth, signInHref, onSignIn }) {
   }
 
   return <section className="student-account-page" aria-labelledby="page-title">
-    <div className="student-account-intro"><span className="booking-eyebrow">Your tutoring</span><h1 id="page-title" tabIndex={-1} ref={heading}>My Sessions</h1><p>Sessions you offer as a tutor, including expired and cancelled sessions. Times are shown in <strong>{timeZone}</strong>.</p></div>
+    <div className="student-account-intro"><span className="booking-eyebrow">Your tutoring</span><h1 id="page-title" tabIndex={-1} ref={heading}>{upcomingOnly ? 'Upcoming sessions' : 'My Sessions'}</h1><p>{upcomingOnly ? 'Your upcoming and in-progress tutoring sessions.' : 'Sessions you offer as a tutor, including expired and cancelled sessions.'} Times are shown in <strong>{timeZone}</strong>.</p></div>
     {!userId ? <div className="student-account-card student-confirmation"><p role="status">{auth.phase === 'checking' ? 'Checking your sign-in…' : 'Sign in to see your tutoring sessions.'}</p>{auth.phase !== 'checking' && <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink>}</div> : <>
       <div className="live-session-toolbar"><p>Your saved tutoring history. Upcoming scheduled sessions can be cancelled with a reason.</p><button className="application-secondary" type="button" disabled={state.phase === 'loading' || (state.pendingCancellation !== null || state.pendingAttendance !== null)} onClick={history.refresh}>Refresh sessions</button></div>
       {state.lastAttendance && <p className="student-account-notice" role="status">Attendance confirmation saved for booking {state.lastAttendance.id}.</p>}
       {state.lastCancellation && <p className="student-account-notice" role="status">Session {state.lastCancellation.id} and all its confirmed bookings were cancelled. They remain in history.</p>}
       {state.error && <div className="student-account-error" tabIndex={-1} ref={feedback} role="alert"><p>{state.error.message}</p>{Object.entries(state.error.fields || {}).map(([field, message]) => <p key={field}>{message}</p>)}{state.error.code === 'signin' && <AppLink href={signInHref} onNavigate={signInAgain}>Sign in again</AppLink>}</div>}
       {state.phase === 'loading' && <p role="status">Loading your tutoring sessions…</p>}
-      {state.phase === 'ready' && state.sessions.length === 0 && <div className="student-account-card"><p role="status">You have no tutoring sessions yet.</p></div>}
-      {state.phase === 'ready' && <div className="live-session-list">{state.sessions.map((session) => <article className="student-account-card live-session-card" key={session.id} aria-labelledby={`tutor-session-${session.id}`}>
+      {state.phase === 'ready' && sessions.length === 0 && <div className="student-account-card"><p role="status">{upcomingOnly ? 'You have no upcoming tutoring sessions.' : 'You have no tutoring sessions yet.'}</p></div>}
+      {state.phase === 'ready' && <div className="live-session-list">{sessions.map((session) => <article className="student-account-card live-session-card" key={session.id} aria-labelledby={`tutor-session-${session.id}`}>
         <p className="booking-eyebrow">{session.course_code} · Session {session.id}</p>
         <h2 id={`tutor-session-${session.id}`}>{session.topic}</h2><p className="live-session-course">{session.course_title}</p>
         <dl><div><dt>Status</dt><dd><span className="live-session-status" data-status={session.status}>{statusLabels[session.status]}</span></dd></div><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
@@ -51,12 +54,13 @@ export default function TutorSessions({ auth, signInHref, onSignIn }) {
           <div><dt>Ends ({timeZone})</dt><dd><time dateTime={session.end_at}>{formatLiveSessionTime(session.end_at, timeZone)}</time></dd></div></dl>
         <SessionSeats session={session} />
         <TutorMeetingLink session={session} />
-        <section aria-label="Student attendance"><h3>Student bookings</h3>
+        {!upcomingOnly && <section aria-label="Student attendance"><h3>Student bookings</h3>
           {session.bookings === undefined ? <p>Refresh sessions to load attendance details.</p> : session.bookings.length === 0 ? <p>No student bookings for this session.</p> : session.bookings.map((booking) => <div key={booking.id} className="live-tutor-session">
             <h4>{booking.student_name}</h4><p>Booking {booking.id}: {booking.status}</p>
             <AttendanceConfirmation booking={booking} side="tutor" sessionStatus={session.status} timeZone={timeZone} disabled={state.pendingCancellation !== null || state.pendingAttendance !== null || state.error?.code === 'signin'} pending={state.pendingAttendance === booking.id} onConfirm={() => history.confirmAttendance(booking.id)} />
           </div>)}
-        </section>
+        </section>}
+        {upcomingOnly && <AppLink href={mySessionsHref} onNavigate={onMySessions}>Open My Sessions for student bookings and attendance</AppLink>}
         {canCancelSession(session) && <CancellationConfirmation kind="session" id={session.id} disabled={(state.pendingCancellation !== null || state.pendingAttendance !== null) || state.error?.code === 'signin'} pending={state.pendingCancellation === session.id} onConfirm={(reason) => history.cancel(session.id, reason)} />}
       </article>)}</div>}
     </>}

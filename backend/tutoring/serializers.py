@@ -9,7 +9,7 @@ from .models import Course, TutorCourseApproval
 
 
 class CourseSerializer(serializers.ModelSerializer):
-    university_name = serializers.CharField(source="university.name", read_only=True)
+    university_name = serializers.CharField(source="university.name", read_only=True, default=None, allow_null=True)
 
     class Meta:
         model = Course

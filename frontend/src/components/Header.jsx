@@ -2,19 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import AppLink from './AppLink.jsx'
 import { accountName, accountInitials } from '../services/authClient.js'
 import './Header.css'
-
-const navigationItems = [
-  { id: 'browse', label: 'Browse courses' },
-  { id: 'tutors', label: 'Find a tutor' },
-  { id: 'mySessions', label: 'My Sessions' },
-  { id: 'teach', label: 'Become a tutor' },
-]
-
-const mobileNavigationItems = [
-  { id: 'browse', label: 'Courses' },
-  { id: 'tutors', label: 'Find a tutor' },
-  { id: 'mySessions', label: 'My Sessions' },
-]
+import { workspaceLinks, isTutoringPage } from '../services/workspaceAccess.js'
 
 function NavigationIcon({ page }) {
   return (
@@ -30,8 +18,9 @@ function NavigationIcon({ page }) {
   )
 }
 
-function Header({ activePage, onNavigate, hrefForPage, motion, theme, auth }) {
-  const visibleNavigationItem = (item) => item.id !== 'mySessions' || Boolean(auth.user)
+function Header({ activePage, onNavigate, hrefForPage, motion, theme, auth, tutorApproved = false }) {
+  const navigationItems = workspaceLinks(Boolean(auth.user), tutorApproved && isTutoringPage(activePage))
+  const mobileNavigationItems = navigationItems.slice(0, 3)
   const [menuOpen, setMenuOpen] = useState(false)
   const name = accountName(auth.user)
   const menuId = useId()
@@ -80,7 +69,7 @@ function Header({ activePage, onNavigate, hrefForPage, motion, theme, auth }) {
     <>
       <header className="site-header">
         <div className="header-inner">
-          <AppLink className="brand" href={hrefForPage('tutors')} data-focus-key="home" aria-label="StudyCircle home" onNavigate={() => navigateTo('tutors')}>
+          <AppLink className="brand" href={hrefForPage(auth.user ? 'tutors' : 'home')} data-focus-key="home" aria-label="StudyCircle home" onNavigate={() => navigateTo(auth.user ? 'tutors' : 'home')}>
             <span className="brand-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m3 9 9-4 9 4-9 4-9-4Z" />
@@ -91,14 +80,11 @@ function Header({ activePage, onNavigate, hrefForPage, motion, theme, auth }) {
           </AppLink>
 
           <nav className="main-navigation" aria-label="Main navigation">
-            {navigationItems.filter(visibleNavigationItem).map((item) => (
+            {navigationItems.map((item) => (
               <AppLink key={item.id} className="navigation-link" href={hrefForPage(item.id)} data-focus-key={`nav-desktop-${item.id}`} aria-current={activePage === item.id ? 'page' : undefined} onNavigate={() => navigateTo(item.id)}>
                 {item.label}
               </AppLink>
             ))}
-            {auth.user && <AppLink className="navigation-link" href={hrefForPage('availableSessions')} aria-current={activePage === 'availableSessions' ? 'page' : undefined} onNavigate={() => navigateTo('availableSessions')}>Available sessions</AppLink>}
-            {auth.user && <AppLink className="navigation-link" href={hrefForPage('myBookings')} aria-current={activePage === 'myBookings' ? 'page' : undefined} onNavigate={() => navigateTo('myBookings')}>My Bookings</AppLink>}
-            {auth.user && <AppLink className="navigation-link" href={hrefForPage('createSession')} aria-current={activePage === 'createSession' ? 'page' : undefined} onNavigate={() => navigateTo('createSession')}>Create session</AppLink>}
           </nav>
 
           <div className="header-actions">
@@ -115,10 +101,11 @@ function Header({ activePage, onNavigate, hrefForPage, motion, theme, auth }) {
                 {auth.user && <section className="account-menu-section" aria-label="Your account">
                   <strong>{name}</strong><span>{auth.user.email}</span>
                   <AppLink className="mobile-menu-link" href={hrefForPage('student')} onNavigate={() => navigateTo('student')}>Student school details</AppLink>
-                  <AppLink className="mobile-menu-link" href={hrefForPage('createSession')} aria-current={activePage === 'createSession' ? 'page' : undefined} onNavigate={() => navigateTo('createSession')}>Create session</AppLink>
+                  {tutorApproved && <AppLink className="mobile-menu-link" href={hrefForPage('createSession')} aria-current={activePage === 'createSession' ? 'page' : undefined} onNavigate={() => navigateTo('createSession')}>Create session</AppLink>}
                   <AppLink className="mobile-menu-link" href={hrefForPage('availableSessions')} aria-current={activePage === 'availableSessions' ? 'page' : undefined} onNavigate={() => navigateTo('availableSessions')}>Available sessions</AppLink>
                   <AppLink className="mobile-menu-link account-menu-bookings" href={hrefForPage('myBookings')} aria-current={activePage === 'myBookings' ? 'page' : undefined} onNavigate={() => navigateTo('myBookings')}>My Bookings</AppLink>
                   <AppLink className="mobile-menu-link account-menu-sessions" href={hrefForPage('mySessions')} aria-current={activePage === 'mySessions' ? 'page' : undefined} onNavigate={() => navigateTo('mySessions')}>My Sessions</AppLink>
+                  <AppLink className="mobile-menu-link" href={hrefForPage('settings')} onNavigate={() => navigateTo('settings')}>Account Settings</AppLink>
                   <button type="button" className="account-menu-action application-secondary" disabled={auth.signingOut} onClick={async () => { if (auth.signingOut) return; if (await auth.signOut()) setMenuOpen(false) }}>{auth.signingOut ? 'Signing out…' : 'Sign out'}</button>
                   {auth.logoutError && <p className="account-menu-error" role="alert">{auth.logoutError}</p>}
                 </section>}
@@ -149,7 +136,7 @@ function Header({ activePage, onNavigate, hrefForPage, motion, theme, auth }) {
       </header>
 
       <nav className="mobile-bottom-navigation" aria-label="Mobile navigation">
-        {mobileNavigationItems.filter(visibleNavigationItem).map((item) => (
+        {mobileNavigationItems.map((item) => (
           <AppLink className="mobile-navigation-link" key={item.id} href={hrefForPage(item.id)} data-focus-key={`nav-mobile-${item.id}`} aria-current={activePage === item.id ? 'page' : undefined} onNavigate={() => navigateTo(item.id)}>
             <span className="mobile-navigation-icon"><NavigationIcon page={item.id} /></span>
             <span>{item.label}</span>

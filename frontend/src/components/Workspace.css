@@ -1,0 +1,13 @@
+.workspace-bar { max-width: 1400px; margin: 0 auto; padding: 18px 28px; display: flex; align-items: center; flex-wrap: wrap; gap: 16px; border-bottom: 1px solid var(--color-border); }
+.workspace-switch { display: flex; padding: 4px; border: 1px solid var(--color-border); background: var(--color-surface); border-radius: var(--radius-card); }
+.workspace-switch a, .workspace-switch > span { padding: 9px 16px; border-radius: var(--radius-control); text-decoration: none; font-weight: 650; color: var(--color-text-muted); }
+.workspace-switch [aria-current] { background: var(--color-action); color: var(--color-on-action); }
+.workspace-switch [aria-disabled] { opacity: .65; }
+.workspace-status { flex: 1 1 220px; font-size: .875rem; color: var(--color-text-muted); }
+.workspace-actions { display: flex; gap: 16px; align-items: center; font-size: .875rem; }
+.workspace-actions a { color: var(--color-brand); }
+@media (max-width: 760px) {
+  .workspace-bar { padding: 14px 16px; gap: 12px; }
+  .workspace-switch, .workspace-status { flex-basis: 100%; }
+  .workspace-switch > * { flex: 1; text-align: center; }
+}

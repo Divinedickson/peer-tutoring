@@ -173,14 +173,16 @@ path('api/accounts/', include('accounts.urls')),
 Inside [accounts/urls.py](../backend/accounts/urls.py):
 
 ```python
-path("register/", RegisterView.as_view(), name="register"),
+path("student-register/", StudentRegisterView.as_view(), name="student-register"),
 ```
 
-The two pieces produce `/api/accounts/register/`. Inherited `as_view()` turns a view class into the callable Django's router expects. DRF dispatches the request to a method such as `get()` or `post()`, and its `Response` is rendered as JSON under the normal API configuration. The `name` and `app_name="accounts"` let code and tests use `reverse("accounts:register")` instead of repeating path strings. `/admin/` remains a separate root route.
+The two pieces produce `/api/accounts/student-register/`. Inherited `as_view()` turns a view class into the callable Django's router expects. DRF dispatches the request to a method such as `get()` or `post()`, and its `Response` is rendered as JSON under the normal API configuration. The `name` and `app_name="accounts"` let code and tests use `reverse("accounts:student-register")` instead of repeating path strings. `/admin/` remains a separate root route.
 
 | Method and path | Implemented result |
 | --- | --- |
-| `POST /api/accounts/register/` | Create an unverified user; 201 with public fields. |
+| `POST /api/accounts/student-register/` | Create an unverified account and pending university membership atomically; 201. Requires a UUID `Idempotency-Key`. |
+| `POST /api/accounts/verify-student-email/` | Verify both signup email flags using the combined token; 200. |
+| `POST /api/accounts/student-resend-verification/` | Request another combined verification email, subject to throttling/cooldown. |
 | `POST /api/accounts/verify-email/` | Validate the login-email token and mark that email verified; 200. |
 | `GET /api/accounts/csrf/` | Supply CSRF JSON token and cookie. |
 | `POST /api/accounts/login/` | Check credentials and issue access JSON plus refresh cookie. |
@@ -208,28 +210,25 @@ fields = ("id", "email", "first_name", "last_name", "email_verified")
 read_only_fields = fields
 ```
 
-`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `RegisterSerializer` instead inherits plain `Serializer` and declares its inputs directly. A model field is not automatically an accepted registration input. University routes are included under `api/universities/`; tutoring course/application/session/booking routes, including student booking cancellation and tutor session cancellation, are included under `api/tutoring/`.
+`RegisterResponseSerializer` inherits `ModelSerializer`, which derives field handling from a model but exposes only this explicit list. `StudentRegistrationSerializer` instead inherits plain `Serializer` and declares signup inputs directly. The response serializer above is still used by login and `/me/`. A model field is not automatically an accepted registration input. University routes are included under `api/universities/`; tutoring course/application/session/booking routes, including student booking cancellation and tutor session cancellation, are included under `api/tutoring/`.
 
 ## 5. Registration: request to database to response
 
-Follow [RegisterView](../backend/accounts/views.py), [RegisterSerializer](../backend/accounts/serializers.py), and [UserManager](../backend/accounts/models.py) in that order.
+Follow [StudentRegisterView](../backend/accounts/student_views.py), [StudentRegistrationSerializer](../backend/accounts/student_serializers.py), [register_student()](../backend/accounts/student_signup.py), and [UserManager](../backend/accounts/models.py).
 
-1. A client sends JSON containing email, first and last name, and the two password input fields. The view is public (`AllowAny`) and does not attempt bearer authentication.
-2. `RegisterView` inherits DRF's `CreateAPIView`. Its inherited `post()` calls our overridden `create()` method. Inherited `get_serializer()` constructs the configured serializer and supplies context such as the request.
-3. `serializer.is_valid(raise_exception=True)` runs declared field checks, then `validate_email()`, then the cross-field `validate()`. Invalid input becomes a controlled HTTP 400 response.
-4. Email is normalized and checked for duplicates. The two password inputs must match. Django's configured similarity, minimum-length, common-password, and numeric-password validators check strength. A temporary, unsaved user supplies names/email for similarity checking.
-5. Our `perform_create()` calls `serializer.save()`. This inherited serializer method calls `create(validated_data)` for a new object, then stores the returned instance as `serializer.instance`.
-6. The serializer removes the confirmation field and delegates persistence to the user manager:
+1. React sends names, school email, matching passwords, the real university ID, both explicit true eligibility confirmations (current student and age 18+), optional student year, and a UUID `Idempotency-Key`. This is the only public signup route. The retired `/api/accounts/register/` returns 404; existing accounts are unchanged.
+2. The public view calls `register_student()`. Inside `transaction.atomic()`, a locked `StudentSignup` receipt reserves the key. An identical retry returns the saved response without creating another account or dispatching another email; a changed payload with the same key is rejected.
+3. Inherited `serializer.is_valid(raise_exception=True)` runs field and cross-field validation. We normalize email, validate matching passwords using Django's configured validators, and require both declarations. Unknown fields are rejected. Password whitespace is preserved.
+4. The service checks the active university and exact active approved email domain, then creates the user through `User.objects.create_user()` (which hashes the password). It explicitly calls membership `full_clean()` before saving. User, membership, and receipt share one transaction; database uniqueness constraints protect competing requests.
+5. Both email flags start false. The service registers the verification callback after saving the receipt:
 
    ```python
-   validated_data.pop("password_confirm")
-   return User.objects.create_user(**validated_data)
+   transaction.on_commit(lambda: finish_registration_delivery(receipt))
    ```
 
-7. The manager hashes the password and saves to PostgreSQL. The database unique email field is a final safeguard beyond the serializer's friendly duplicate check.
-8. The view schedules the verification email, serializes the saved instance with the public response serializer, and returns HTTP 201.
+6. After commit, one verification message is sent to the saved school email. HTTP 201 contains `id`, `email`, `student_membership: {university}`, and `verification_email_sent`. Signup does not sign in or return JWTs.
 
-The response contains exactly `id`, `email`, `first_name`, `last_name`, and `email_verified`; the last remains false. Password input fields are write-only, password whitespace is preserved, and privileged flags supplied by a client do not become validated creation arguments. Registration does not create a login session, return JWTs, require a university domain, or collect the student/age declarations yet.
+The combined link opens React's `/verify-student-email` page. Its explicit confirmation posts to `/api/accounts/verify-student-email/`. The signed, expiring token binds the receipt, user, membership, university, normalized email, and nonce. Locked revalidation rejects changed details, invalid/expired/reused tokens, and inactive eligibility. Success sets **both** `User.email_verified` and membership `email_verified`, with server `verified_at`, in one transaction. The older account-only and authenticated university-only verification routes remain available for existing accounts; their separate token salts are not interchangeable.
 
 ## 6. Login-email verification: signing, expiration, and updates
 
@@ -261,20 +260,11 @@ updated = type(user).objects.filter(
 
 ## 7. Console email, on_commit(), and delivery failures
 
-[accounts/emails.py](../backend/accounts/emails.py) builds the verification message and calls Django's `send_mail()`. [settings.py](../backend/config/settings.py) selects the console email backend, so the message appears in the Django server terminal rather than reaching a real inbox. The message supplies expiration and submission instructions; there is no frontend verification page yet.
+[accounts/student_signup.py](../backend/accounts/student_signup.py) builds the combined signup/resend message and frontend link using `FRONTEND_ORIGIN`. [config/verification_email.py](../backend/config/verification_email.py) shares delivery handling with existing account and university verification helpers. [settings.py](../backend/config/settings.py) defaults to console delivery; environment settings can enable SMTP. The optional terminal copy is development-only and off by default. Credentials belong only in local environment configuration.
 
-In [RegisterView.perform_create()](../backend/accounts/views.py):
+`transaction.on_commit()` runs the callback only after the surrounding database transaction commits; rollback discards it. The lambda above delays delivery until the saved account and membership exist. Delivery remains synchronous, without a worker queue. A failed initial delivery preserves the account and records `verification_email_sent=False`; an idempotent retry does not dispatch again. Explicit resend is the recovery path, subject to cooldown and throttling, and rotates the verification nonce. A process crash after commit can leave a pending receipt; resend is also the documented recovery path. A successful send reports backend acceptance, not guaranteed inbox delivery.
 
-```python
-user = serializer.save()
-transaction.on_commit(lambda: safely_send_registration_verification_email(user))
-```
-
-The `lambda` creates a small callback to run later. Inherited transaction machinery runs `on_commit()` callbacks only after the surrounding transaction commits; rollback discards them. With no active transaction, Django runs the callback immediately, after the already-completed user save. This avoids sending a message for a registration that rolls back.
-
-This is synchronous post-commit delivery, not a background queue. The request can still wait for delivery. The safe wrapper catches delivery exceptions and logs only a generic message, avoiding exception details that might contain message contents. Because the account is already committed, delivery failure does not undo it or deliberately turn successful registration into an unhandled error. Automatic resend/retry, SMTP delivery, and a worker queue are not implemented.
-
-Console output contains sensitive verification material during local use. Keep it private; do not paste server output or verification values into reports. The automated email tests use an in-memory backend, not real email delivery.
+The earlier account-only helper in [accounts/emails.py](../backend/accounts/emails.py) is retained, but there is no longer a public account-only registration view. Previously issued account-only tokens still use `/api/accounts/verify-email/`.
 
 ## 8. JWT login, cookies, refresh rotation, logout, /me/, and CSRF
 
@@ -854,8 +844,8 @@ At this cleanup checkpoint, **240 frontend tests passed**; the production build,
 
 Use one consistent host, such as `http://127.0.0.1:8000`, and keep Insomnia's cookie jar enabled. Do not mix that hostname with `localhost`, because host-only cookies are scoped to the host that set them. Enter private input locally; never publish request exports, cookie jars, server console messages, or token values.
 
-1. Register an unused local test account through `POST /api/accounts/register/`, with authentication set to None and JSON input. Expect 201 and an unverified public user. This creates real development data.
-2. Read the console verification instructions privately and submit the value through `POST /api/accounts/verify-email/`. Expect 200; the account is still not logged in.
+1. Register an unused approved school-email account through `POST /api/accounts/student-register/`, with authentication None, a UUID `Idempotency-Key`, university ID, names, matching passwords, and both eligibility confirmations explicitly true. Expect 201 with pending account/membership and the email-delivery result. This creates real development data.
+2. Open the verification link privately and confirm in React, or submit its token to `POST /api/accounts/verify-student-email/`. Expect 200 and both email flags verified; the account is still not logged in. `/api/accounts/verify-email/` remains only for existing account-only tokens.
 3. `GET /api/accounts/csrf/` with authentication None. Keep its cookie and use the returned `csrfToken` as the `X-CSRFToken` header.
 4. `POST /api/accounts/login/` with JSON credentials entered locally, authentication None, the cookie jar, and that CSRF header. Expect access/user JSON and a refresh cookie.
 5. Fetch `/csrf/` again after successful login, because login rotates the secret. Use this fresh header for later cookie actions.
@@ -924,3 +914,12 @@ The server requires a confirmed booking, a session that is not cancelled and who
 Actual checks at the ratings implementation checkpoint: full backend suite 334 passed; final focused ratings suite 12 passed (one additional case added after the full run); frontend 231 passed. Build, Django system and migration-drift checks, and `git diff --check` passed. Lint had the same three pre-existing errors and three warnings, with no new findings. Tests cover ownership, eligibility, end-time boundary, duplicates, PostgreSQL constraints/concurrency, independent group bookings, aggregation, API contracts, saved UI state and stale responses. Subsequent user-confirmed browser results include the TEST101 session 8, booking 6 rating persisting after refresh, Find a Tutor showing the updated tutor average/count, and independent group attendance/ratings as recorded above. [The handoff](../frontend/docs/backend-handoff.md) preserves the attendance and tutor Join meeting results and remaining checks. The subsequent palette, Inter typography, compact star-rating input, and light/dark desktop/mobile presentation are now user-verified as recorded above.
 
 When extending this project, trace a feature through its URL, view, serializer, model/manager, database constraint, and test. That makes it easier to see which layer enforces a rule—and which planned rule has not yet been connected.
+
+
+### Live Courses and signup retirement checkpoint
+
+React [BrowseCourses.jsx](../frontend/src/components/BrowseCourses.jsx) now uses [tutoringApi.js](../frontend/src/services/tutoringApi.js) to fetch the active course catalog, not the session list. [courseDirectory.js](../frontend/src/services/courseDirectory.js) scopes loading/error/results to the account and ignores aborted or stale reads. The shared auth client supplies/refreshes the access token. Courses requires login-email-verified authentication; it does not impose university membership eligibility. Name/code search trims whitespace and ignores case, while the university filter uses real IDs. Because no tutor/session join is used, an active course still appears without a bookable tutor.
+
+The [Header](../frontend/src/components/Header.jsx) now applies the shared secondary action from [buttons.css](../frontend/src/buttons.css) to Sign out, retaining its original auth flow. Shared light/dark tokens supply hover, text/border and focus colors; the button is full-width and disabled during submission. Live desktop/mobile checks for this update remain pending.
+
+At this checkpoint, the focused backend suite passed **115 tests**, the full backend suite **342 tests** on the separate test database, frontend **251 tests**, the production build, `git diff --check` and Django system/migration-drift checks passed. New tests establish the retired registration route's 404, one combined-verification message and both saved flags from its link, existing account-only verification/login, and course visibility without sessions. Existing combined-signup tests still cover replay, invalid/expired/reused tokens, rollback and resend. Changed-file lint reports only two existing App warnings; full lint retains three existing errors and three warnings. No migration is needed. These automated results do not claim live browser or inbox verification; follow the pending checklist in [backend-handoff.md](../frontend/docs/backend-handoff.md).

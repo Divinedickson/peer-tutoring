@@ -540,3 +540,52 @@ Browser checks for this update (pending):
 1. Use Create account with a new address at an active approved school and both confirmations. Check one email, follow its link and confirm, then verify both flags in Admin and sign in. An identical idempotent retry must not dispatch again. Confirm the retired POST returns 404 in your API client; do not publish private request data.
 2. Sign in with an existing account. On desktop and a narrow mobile viewport, open the account menu in Light and Dark appearance. Hover/focus **Sign out** with the keyboard, activate it, and confirm sign-out clears the account and Courses data. Sign in again and reload.
 3. Open **Courses**, search `test101` and part of its title, filter by its real university, clear filters, and refresh. Confirm a real active course with no bookable tutor session remains listed. Search nonsense for no matches; block the course request temporarily to check error/retry. No sample catalog or fake categories/tutor counts should appear.
+
+
+### Self-service account deletion (implementation; browser checks pending)
+
+Account menu -> Account Settings -> Delete account opens an explicit permanent
+removal explanation. Current password and final checkbox confirmation are required;
+submissions are disabled while pending. `POST /api/accounts/delete/` uses the
+existing Bearer client and accepts only `password` and `confirm: true`. A 204
+clears in-memory auth, broadcasts sign-out to other tabs, and returns to the public
+homepage with a confirmation. Stale responses from a previous account are ignored.
+
+The shared Django deletion service preserves the superuser confirmation flow.
+Self-service deletion verifies the password under existing course/related-record/
+user/session/booking locks in one transaction. Student booking records are removed,
+freeing seats. Hosted sessions and ALL their dependent bookings are removed,
+including other students' historical records. Upcoming scheduled sessions are
+cancelled before removal. Individual notices for their confirmed bookings capture
+recipient/course/tutor/time details before deletion and run only after commit.
+They link to Find a Tutor (`/tutors`), explicitly explain the removed history, and
+do not link to My Bookings. Previously cancelled bookings receive no notice.
+Rollback discards notifications and restores all affected records. Repeat requests
+cannot send these notices again. Unrelated users and bookings are retained.
+
+Access JWTs resolve the user in the database and refresh requires that user and
+its outstanding token, so deletion prevents reuse on other devices. No migration
+is needed. Password attempts are throttled at five requests per user per hour
+using DRF's cache throttle. The default local cache is per process and throttle
+counters are not atomic; a shared cache/stronger rate enforcement is required for
+multi-worker deployment. Email is best effort, with sanitized failure logging:
+there is no durable queue or retry. A process failure after commit can lose a
+notice, and delivery failure does not undo account deletion.
+
+After local PostgreSQL became available, all 403 backend tests passed against
+the separate test database, including 29 focused deletion/admin/cancellation-email
+tests. Coverage includes wrong passwords, ownership, throttling, both roles,
+rollback, multiple recipients, concurrent deletion and old access/refresh
+credentials on two simulated devices. Django system and migration-drift checks
+passed; no migration is needed for account deletion. All 282 frontend tests,
+the production build and git diff --check passed. Changed-file lint has no new
+findings; the existing App hook-dependency warning and navigation.js
+no-control-regex finding remain. Browser and inbox checks below are pending.
+
+Manual check (disposable accounts only): give a disposable tutor/student both an
+upcoming student booking and a hosted group session with two other confirmed
+students. Try an incorrect password, then confirm deletion. Check the signed-out
+homepage, the freed seat, the removed hosted session and dependent history, and
+two individual console/inbox notices linking to Find a Tutor. Verify a second
+device's old sign-in can no longer access protected data or refresh. Real-account
+deletion and live browser/inbox verification have not been performed.

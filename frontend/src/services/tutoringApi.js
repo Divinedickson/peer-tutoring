@@ -1,3 +1,4 @@
+import { notifyTutorApplicationsChanged } from './workspaceEvents.js'
 import { authClient } from './authClient.js'
 import { readAttendance, readAttendees } from './attendance.js'
 import { readRating, readTutorRating } from './ratings.js'
@@ -107,8 +108,9 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
     courses: async (userId, signal) => {
       const data = await request('courses', userId, { signal })
       if (!Array.isArray(data) || data.some((course) => !Number.isSafeInteger(course?.id) || course.id <= 0
-          || !Number.isSafeInteger(course.university) || course.university <= 0
-          || !['code', 'title', 'university_name'].every((key) => typeof course[key] === 'string' && course[key].trim()))) {
+          || (course.university !== null && (!Number.isSafeInteger(course.university) || course.university <= 0))
+          || !['code', 'title'].every((key) => typeof course[key] === 'string' && course[key].trim())
+          || (course.university_name !== null && typeof course.university_name !== 'string'))) {
         throw new TutoringApiError('contract', 'Could not read the course directory. Please refresh courses.')
       }
       return data.map(({ id, university, university_name, code, title }) => ({ id, university, university_name, code, title }))
@@ -145,11 +147,11 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       const applications = readApplications(data)
       const courses = await request('courses', userId, { signal, query: { university: membership.university } })
       if (!Array.isArray(courses) || courses.some((course) => !Number.isSafeInteger(course?.id) || course.id <= 0
-          || !Number.isSafeInteger(course.university) || !['code', 'title', 'university_name'].every((key) => typeof course[key] === 'string'))) {
+          || (course.university !== null && !Number.isSafeInteger(course.university)) || !['code', 'title'].every((key) => typeof course[key] === 'string'))) {
         throw new TutoringApiError('contract', 'Could not read your university courses. Please refresh applications.')
       }
       return { university: membership.university, applications,
-        courses: courses.filter((course) => course.university === membership.university)
+        courses: courses.filter((course) => course.university === null || course.university === membership.university)
           .map(({ id, university, university_name, code, title }) => ({ id, university, university_name, code, title })) }
     },
     applyToCourse: async (userId, payload, signal) => {
@@ -161,6 +163,7 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       const data = await request('applications', userId, { body: { course, grade, supporting_explanation: supporting_explanation.trim() }, signal })
       const [application] = readApplications([data])
       if (application.course !== course || application.status !== 'pending') throw new TutoringApiError('contract', 'Could not confirm the saved application. Refresh applications before retrying.')
+      notifyTutorApplicationsChanged(userId)
       return application
     },
     cancelBooking: async (userId, bookingId, signal) => {
@@ -221,9 +224,10 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
     sessions: async (userId, signal) => {
       const data = await request('sessions', userId, { signal })
       if (!Array.isArray(data) || data.some((session) => !Number.isSafeInteger(session?.id) || session.id <= 0
-          || !['tutor', 'course', 'university'].every((key) => Number.isSafeInteger(session[key]) && session[key] > 0)
+          || (session.university !== null && (!Number.isSafeInteger(session.university) || session.university <= 0))
+          || !['tutor', 'course'].every((key) => Number.isSafeInteger(session[key]) && session[key] > 0)
           || !['one_on_one', 'group'].includes(session.session_type)
-          || !['course_code', 'course_title', 'topic', 'tutor_name', 'university_name'].every((key) => typeof session[key] === 'string')
+          || !['course_code', 'course_title', 'topic', 'tutor_name'].every((key) => typeof session[key] === 'string')
           || !['start_at', 'end_at'].every((key) => typeof session[key] === 'string'
             && /(?:Z|[+-]\d{2}:\d{2})$/.test(session[key]) && Number.isFinite(Date.parse(session[key]))))) {
         throw new TutoringApiError('contract', 'Could not read the available sessions. Please refresh availability.')

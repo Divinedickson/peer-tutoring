@@ -64,17 +64,19 @@ def valid_tutor_sessions():
         user_id=OuterRef("tutor_id"), course_id=OuterRef("course_id"), status="approved",
     )
     domain = UniversityEmailDomain.objects.filter(
-        university_id=OuterRef("course__university_id"), is_active=True,
+        university_id=OuterRef("tutor__university_membership__university_id"), university__is_active=True, is_active=True,
         domain=OuterRef("_membership_domain"),
     )
     return TutoringSession.objects.filter(
         status="scheduled", course__is_active=True,
-        course__university__is_active=True, tutor__is_active=True, tutor__email_verified=True,
+        tutor__is_active=True, tutor__email_verified=True,
         tutor__university_membership__email_verified=True,
         tutor__university_membership__current_student_confirmed=True,
         tutor__university_membership__age_18_or_older_confirmed=True,
+    ).filter(Q(course__university__isnull=True) | Q(
         tutor__university_membership__university_id=F("course__university_id"),
-    ).annotate(
+        course__university__is_active=True,
+    )).annotate(
         _email_at=StrIndex(email, Value("@")),
         _membership_domain=Substr(email, StrIndex(email, Value("@")) + 1),
     ).filter(_email_at__gt=0).filter(Exists(approved), Exists(domain)).select_related("tutor", "course__university")

@@ -5,7 +5,7 @@ const emptyDraft = () => ({ course: '', grade: '', supporting_explanation: '' })
 export function applicationPayload(draft, courses, applications) {
   const course = Number(draft.course)
   const fields = {}
-  if (!Number.isSafeInteger(course) || !courses.some((item) => item.id === course)) fields.course = 'Choose a course from your university.'
+  if (!Number.isSafeInteger(course) || !courses.some((item) => item.id === course)) fields.course = 'Choose an available course.'
   else if (applications.some((item) => item.course === course)) fields.course = 'You already applied for this course. Review its status below.'
   if (!['B+', 'A-', 'A', 'A+'].includes(draft.grade)) fields.grade = 'Choose B+, A-, A, or A+.'
   if (!draft.supporting_explanation.trim()) fields.supporting_explanation = 'Explain your course experience for the admin reviewer.'

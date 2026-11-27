@@ -73,7 +73,7 @@ export function SessionAvailability({ sessions, grouped, query = '', timeZone, b
     const Heading = nested ? 'h3' : 'h2'
     const full = isGroupFull(session)
     return <article className={nested ? 'live-session-card live-tutor-session' : 'student-account-card live-session-card'} key={session.id} aria-labelledby={`live-session-${session.id}`}>
-      <p className="booking-eyebrow">{session.course_code} - {session.university_name}</p>
+      <p className="booking-eyebrow">{session.course_code}{session.university_name ? ` - ${session.university_name}` : ''}</p>
       <Heading id={`live-session-${session.id}`}>{session.topic}</Heading>
       <p className="live-session-course">{session.course_title}</p>
       <p className="live-session-tutor">Tutor <strong>{session.tutor_name}</strong></p>
@@ -89,7 +89,7 @@ export function SessionAvailability({ sessions, grouped, query = '', timeZone, b
   return <div className={grouped ? 'tutor-card-grid' : 'live-session-list'} aria-busy={busy}>{grouped ? groupSessionsByTutor(visibleSessions).map((tutor) => <section key={tutor.id} className="student-account-card live-tutor-card" aria-labelledby={`live-tutor-${tutor.id}`}>
     <h2 id={`live-tutor-${tutor.id}`}>{tutor.name}</h2>
     <TutorRating average={tutor.ratingAverage} count={tutor.ratingCount} />
-    <ul className="live-tutor-courses" aria-label="Courses with available sessions">{tutor.courses.map((course) => <li key={course.id}>{course.code} - {course.title} ({course.university})</li>)}</ul>
+    <ul className="live-tutor-courses" aria-label="Courses with available sessions">{tutor.courses.map((course) => <li key={course.id}>{course.code} - {course.title} {course.university ? `(${course.university})` : ''}</li>)}</ul>
     {tutor.sessions.map((session) => sessionCard(session, true))}
   </section>) : sessions.map((session) => sessionCard(session))}</div>
 }

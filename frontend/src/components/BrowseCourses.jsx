@@ -2,20 +2,22 @@ import { useEffect, useId, useState, useSyncExternalStore } from 'react'
 import AppLink from './AppLink.jsx'
 import { authClient } from '../services/authClient.js'
 import { createCourseDirectory, filterCourses } from '../services/courseDirectory.js'
+import subjectArtwork from '../assets/subjects.webp'
+import { courseArtworkPosition } from '../utils/courseArtwork.js'
 import './BrowseCourses.css'
 
-export function CourseResults({ courses, query, university }) {
-  const visible = filterCourses(courses, query, university)
+export function CourseResults({ courses, query }) {
+  const visible = filterCourses(courses, query)
   if (!courses.length) return <p role="status">No active courses are available yet.</p>
-  if (!visible.length) return <p role="status">No courses match your search and university filter.</p>
+  if (!visible.length) return <p role="status">No courses match your search.</p>
   return <>
     <div className="course-directory-results-heading"><h2 aria-live="polite">{visible.length} {visible.length === 1 ? 'course' : 'courses'}</h2></div>
     <ul className="course-directory-grid" aria-label="Courses">{visible.map((course) => <li key={course.id}>
       <article className="directory-course-card live-course-card">
+        <div className="directory-course-image" aria-hidden="true" style={{ backgroundImage: `url("${subjectArtwork}")`, backgroundPosition: courseArtworkPosition(course) }} />
         <div className="directory-course-content">
           <p className="live-course-code">{course.code}</p>
           <h3 className="directory-course-name">{course.title}</h3>
-          <p className="directory-course-description">{course.university_name}</p>
         </div>
       </article>
     </li>)}</ul>
@@ -28,10 +30,7 @@ export default function BrowseCourses({ auth, signInHref, onSignIn, headingRef }
   const [directory] = useState(() => createCourseDirectory(userId))
   const state = useSyncExternalStore(directory.subscribe, directory.getSnapshot, directory.getSnapshot)
   const [query, setQuery] = useState('')
-  const [university, setUniversity] = useState('')
-  const searchId = useId(), universityId = useId()
-  const universities = [...new Map(state.courses.map((course) => [course.university, course.university_name]))]
-    .sort((a, b) => a[1].localeCompare(b[1]))
+  const searchId = useId()
   useEffect(() => {
     if (!userId) return
     directory.start()
@@ -56,12 +55,7 @@ export default function BrowseCourses({ auth, signInHref, onSignIn, headingRef }
           <input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by course name or code" />
         </form>
         <div className="live-course-filters">
-          <label htmlFor={universityId}>University</label>
-          <select id={universityId} value={university} onChange={(event) => setUniversity(event.target.value)}>
-            <option value="">All universities</option>
-            {universities.map(([id, name]) => <option value={id} key={id}>{name}</option>)}
-          </select>
-          <button type="button" className="application-secondary" onClick={() => { setQuery(''); setUniversity('') }}>Clear filters</button>
+          <button type="button" className="application-secondary" onClick={() => setQuery('')}>Clear search</button>
           <button type="button" className="application-secondary" onClick={directory.refresh} disabled={state.phase === 'loading' || state.error?.code === 'signin'}>Refresh courses</button>
         </div>
       </div>
@@ -69,7 +63,7 @@ export default function BrowseCourses({ auth, signInHref, onSignIn, headingRef }
       {state.error && <div className="course-directory-empty" role="alert"><p>{state.error.message}</p>
         {state.error.code === 'signin' && <AppLink className="application-secondary" href={signInHref} onNavigate={signInAgain}>Sign in again</AppLink>}
       </div>}
-      {state.phase === 'ready' && <CourseResults courses={state.courses} query={query} university={university} />}
+      {state.phase === 'ready' && <CourseResults courses={state.courses} query={query} />}
     </>}
   </section>
 }

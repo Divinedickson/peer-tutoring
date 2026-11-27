@@ -1,6 +1,9 @@
-"""Permanent, single-account admin deletion; ordinary model policies stay intact."""
+"""Permanent, single-account deletion; ordinary model policies stay intact."""
 import hashlib
 import json
+from functools import partial
+from django.utils import timezone
+from tutoring.emails import safely_send_session_cancellation_email
 
 from django.contrib.admin.utils import NestedObjects
 from django.core import signing
@@ -107,6 +110,22 @@ def delete_account(actor, user_id, confirmation, log_deletion):
     if not isinstance(approved, dict) or approved.get("actor") != actor.pk or approved.get("user") != user_id:
         raise DeletionChanged("This confirmation does not belong to this account and administrator.")
 
+    def validate(user, plan):
+        if approved.get("digest") != plan["digest"]:
+            raise DeletionChanged("Related records changed. Review the updated list before confirming again.")
+    return _delete_account(user_id, validate, log_deletion)
+
+
+def delete_own_account(user_id, password):
+    # Identity comes only from authenticated request.user, never request JSON.
+    def validate(user, plan):
+        if not user.check_password(password):
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"password": ["Your current password is incorrect."]})
+    return _delete_account(user_id, validate, lambda user: None, notify_students=True)
+
+
+def _delete_account(user_id, validate, log_deletion, *, notify_students=False):
     with transaction.atomic():
         # Preserve course-before-user ordering from booking/session writes.
         # Receipt/application/membership locks precede users, as in their
@@ -133,8 +152,25 @@ def delete_account(actor, user_id, confirmation, log_deletion):
         list(TutoringSession.objects.filter(pk__in=session_ids).order_by("pk").select_for_update())
         list(affected_bookings(user_id).order_by("pk").select_for_update(of=("self",)))
         plan = deletion_plan(user)
-        if plan["protected"] or approved.get("digest") != plan["digest"]:
+        if plan["protected"]:
             raise DeletionChanged("Related records changed or are protected. Review the updated list before confirming again.")
+
+        validate(user, plan)
+        if notify_students:
+            now = timezone.now()
+            upcoming = TutoringSession.objects.filter(tutor=user, status="scheduled", start_at__gt=now)
+            notices = list(Booking.objects.filter(session__in=upcoming, status="confirmed")
+                           .exclude(student=user).select_related("student", "session__course"))
+            reason = "The tutor has deleted their StudyCircle account."
+            for booking in notices:
+                session = booking.session
+                transaction.on_commit(partial(safely_send_session_cancellation_email,
+                    recipient=booking.student.email, booking_id=booking.pk, session_id=session.pk,
+                    tutor_name=user.get_full_name().strip() or "Tutor", course=str(session.course),
+                    topic=session.topic, start_at=session.start_at, end_at=session.end_at,
+                    reason=reason, booking_removed=True))
+            Booking.objects.filter(session__in=upcoming, status="confirmed").update(status="cancelled", cancelled_at=now, updated_at=now)
+            upcoming.update(status="cancelled", cancellation_reason=reason, cancelled_at=now, updated_at=now)
 
         display, original_id = str(user), user.pk
         # Audit logging is inside the same transaction and rolls back on failure.

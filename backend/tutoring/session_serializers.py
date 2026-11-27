@@ -52,8 +52,8 @@ class SessionBrowseSerializer(serializers.ModelSerializer):
     tutor_name = serializers.SerializerMethodField()
     course_code = serializers.CharField(source="course.code", read_only=True)
     course_title = serializers.CharField(source="course.title", read_only=True)
-    university = serializers.IntegerField(source="course.university_id", read_only=True)
-    university_name = serializers.CharField(source="course.university.name", read_only=True)
+    university = serializers.IntegerField(source="course.university_id", read_only=True, allow_null=True)
+    university_name = serializers.CharField(source="course.university.name", read_only=True, default=None, allow_null=True)
 
     def get_tutor_name(self, obj):
         return obj.tutor.get_full_name().strip() or "Tutor"

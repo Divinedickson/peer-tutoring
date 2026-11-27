@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import AppLink from './AppLink.jsx'
 import { authClient } from '../services/authClient.js'
+import { watchWorkspaceAccess } from '../services/workspaceAccess.js'
 import { createTutorApplications } from '../services/tutorApplications.js'
 import { formatLiveSessionTime } from '../utils/liveSessionTime.js'
 import './BecomeTutor.css'
@@ -24,7 +25,8 @@ export default function BecomeTutor({ auth, signInHref, onSignIn, schoolStatusHr
   useEffect(() => {
     if (!userId) return
     applications.start()
-    return applications.stop
+    const stopWatching = watchWorkspaceAccess(applications, userId)
+    return () => { stopWatching(); applications.stop() }
   }, [applications, userId])
   useEffect(() => { if (state.error) feedback.current?.focus() }, [state.error])
 
@@ -41,7 +43,7 @@ export default function BecomeTutor({ auth, signInHref, onSignIn, schoolStatusHr
   }
 
   return <section className="student-account-page" aria-labelledby="page-title">
-    <div className="application-introduction"><span className="application-eyebrow">Become a tutor</span><h1 id="page-title" ref={heading} tabIndex={-1}>Apply to tutor a course</h1><p>Choose a course at your verified university and describe your experience for an admin reviewer. Approval applies to that course.</p></div>
+    <div className="application-introduction"><span className="application-eyebrow">Become a tutor</span><h1 id="page-title" ref={heading} tabIndex={-1}>Apply to tutor a course</h1><p>Choose a shared course or a course at your university and describe your experience for an admin reviewer. Approval applies to that course.</p></div>
     {!userId ? <div className="student-account-card student-confirmation"><p role="status">{auth.phase === 'checking' ? 'Checking your sign-in...' : 'Sign in with your verified student account to apply.'}</p>{auth.phase !== 'checking' && <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink>}</div> : <>
       <div className="live-session-toolbar"><AppLink href={schoolStatusHref} onNavigate={onSchoolStatus}>View student school details</AppLink><button type="button" className="application-secondary" disabled={state.phase === 'loading' || state.submitting} onClick={applications.refresh}>Refresh applications</button></div>
       {state.lastSubmission && <p className="student-account-notice" role="status">Application {state.lastSubmission.id} was submitted for admin review.</p>}
@@ -54,9 +56,9 @@ export default function BecomeTutor({ auth, signInHref, onSignIn, schoolStatusHr
             <p>Your grades and explanation are self-reported; they are not independently verified academic proof.</p>
             <fieldset className="student-fields" disabled={state.submitting || state.error?.code === 'signin'}>
               <legend className="visually-hidden">Course application details</legend>
-              <div className="student-field"><label htmlFor={`${id}-course`}>Course</label><select {...fieldProps('course')} required><option value="">Choose a course</option>{state.courses.map((course) => <option key={course.id} value={course.id} disabled={applied.has(course.id)}>{course.code} - {course.title} ({course.university_name}){applied.has(course.id) ? ' - Already applied' : ''}</option>)}</select>{fieldError('course')}</div>
+              <div className="student-field"><label htmlFor={`${id}-course`}>Course</label><select {...fieldProps('course')} required><option value="">Choose a course</option>{state.courses.map((course) => <option key={course.id} value={course.id} disabled={applied.has(course.id)}>{course.code} - {course.title} {course.university_name ? `(${course.university_name})` : ''}{applied.has(course.id) ? ' - Already applied' : ''}</option>)}</select>{fieldError('course')}</div>
               <div className="student-field"><label htmlFor={`${id}-grade`}>Grade earned</label><select {...fieldProps('grade')} required><option value="">Choose your grade</option>{['B+', 'A-', 'A', 'A+'].map((grade) => <option key={grade} value={grade}>{grade}</option>)}</select>{fieldError('grade')}</div>
-              <div className="application-field"><label htmlFor={`${id}-supporting_explanation`}>Supporting explanation for the admin reviewer</label><textarea {...fieldProps('supporting_explanation')} rows={5} required placeholder="Describe your experience with this course and why you can support other students." />{fieldError('supporting_explanation')}</div>
+              <div className="application-field"><label htmlFor={`${id}-supporting_explanation`}>Supporting explanation for the admin reviewer</label><textarea {...fieldProps('supporting_explanation')} rows={5} required placeholder="Identify the class you took and explain how its content matches this course and prepares you to help other students." />{fieldError('supporting_explanation')}</div>
             </fieldset>
             <button className="application-primary" type="submit" disabled={state.submitting || state.error?.code === 'signin'}>{state.submitting ? 'Submitting application...' : 'Submit application'}</button>
           </form>}

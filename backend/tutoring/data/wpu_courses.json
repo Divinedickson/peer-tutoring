@@ -1,0 +1,82 @@
+[
+  {
+    "code": "CS101",
+    "title": "Introduction to Programming with Python"
+  },
+  {
+    "code": "CS201",
+    "title": "Data Structures and Algorithms with Python"
+  },
+  {
+    "code": "CS210",
+    "title": "Database Fundamentals"
+  },
+  {
+    "code": "CS220",
+    "title": "Web Development"
+  },
+  {
+    "code": "MATH101",
+    "title": "College Algebra"
+  },
+  {
+    "code": "MATH151",
+    "title": "Calculus I"
+  },
+  {
+    "code": "MATH152",
+    "title": "Calculus II"
+  },
+  {
+    "code": "MATH201",
+    "title": "Linear Algebra"
+  },
+  {
+    "code": "MATH210",
+    "title": "Introduction to Statistics"
+  },
+  {
+    "code": "BIO101",
+    "title": "General Biology I"
+  },
+  {
+    "code": "BIO102",
+    "title": "General Biology II"
+  },
+  {
+    "code": "BIO201",
+    "title": "Cell Biology"
+  },
+  {
+    "code": "BIO210",
+    "title": "Genetics"
+  },
+  {
+    "code": "CHEM101",
+    "title": "General Chemistry I"
+  },
+  {
+    "code": "CHEM102",
+    "title": "General Chemistry II"
+  },
+  {
+    "code": "PHYS101",
+    "title": "Physics I"
+  },
+  {
+    "code": "PHYS102",
+    "title": "Physics II"
+  },
+  {
+    "code": "ACCT101",
+    "title": "Financial Accounting"
+  },
+  {
+    "code": "ECON101",
+    "title": "Microeconomics"
+  },
+  {
+    "code": "ECON102",
+    "title": "Macroeconomics"
+  }
+]

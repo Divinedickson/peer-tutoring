@@ -1,3 +1,4 @@
+import { subscribeTutorApplicationsChanged } from './workspaceEvents.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createTutoringApi } from './tutoringApi.js'
@@ -208,4 +209,27 @@ test('Create session reads fresh admin-approved IDs; signup and verification rou
   assert.equal(parseNavigation('/verify-student-email').activePage, 'verify')
   assert.equal(parseNavigation('/become-a-tutor').activePage, 'teach')
   assert.equal(safeSignInReturn('/become-a-tutor'), '/become-a-tutor')
+})
+
+
+test('only a successful application response signals account access to recheck', async () => {
+  const notified = []
+  const unsubscribe = subscribeTutorApplicationsChanged((id) => notified.push(id))
+  try {
+    for (const status of [400, 201]) {
+      const api = createTutoringApi({ auth, fetchImpl: async () => json(status === 201 ? application : {}, status) })
+      if (status === 400) { await assert.rejects(api.applyToCourse(7, { ...draft, course: 17 })); assert.deepEqual(notified, []) }
+      else { await api.applyToCourse(7, { ...draft, course: 17 }); assert.deepEqual(notified, [7]) }
+    }
+  } finally { unsubscribe() }
+})
+
+ test('application form includes shared courses alongside the student university courses', async () => {
+  const shared = { ...course, id: 88, university: null, university_name: null, title: 'Physics I' }
+  const api = createTutoringApi({ auth, fetchImpl: async (path) => {
+    if (path.includes('membership')) return json({ university: 9 })
+    if (path.includes('applications')) return json([])
+    return json([course, shared, { ...course, id: 89, university: 10 }])
+  } })
+  assert.deepEqual((await api.applicationForm(7)).courses, [course, shared])
 })

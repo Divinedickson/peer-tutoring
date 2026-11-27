@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 def safely_send_session_cancellation_email(*, recipient, booking_id, session_id,
-                                           tutor_name, course, topic, start_at, end_at, reason):
+                                           tutor_name, course, topic, start_at, end_at, reason, booking_removed=False):
     """Called once after commit for each booking cancelled by the tutor action.
 
     Only immutable cancellation-time values are passed, not lazy ORM objects.
@@ -23,6 +23,13 @@ def safely_send_session_cancellation_email(*, recipient, booking_id, session_id,
         def scheduled_time(value):
             return value.astimezone(zone).strftime("%Y-%m-%d %H:%M %Z (UTC%z)")
 
+        next_step = (
+            "This session and its booking history have been removed because the tutor deleted their account.\n"
+            f"Find another session: {settings.FRONTEND_ORIGIN.rstrip('/')}/tutors\n"
+            if booking_removed else
+            "Your cancelled booking remains in My Bookings:\n"
+            f"{settings.FRONTEND_ORIGIN.rstrip('/')}/my-bookings\n"
+        )
         message = (
             f"{tutor_name} cancelled your StudyCircle tutoring session.\n\n"
             f"Course: {course}\n"
@@ -31,8 +38,7 @@ def safely_send_session_cancellation_email(*, recipient, booking_id, session_id,
             f"Scheduled end: {scheduled_time(end_at)}\n"
             f"Timezone: {settings.TIME_ZONE}\n\n"
             f"Cancellation reason: {reason}\n\n"
-            "Your cancelled booking remains in My Bookings:\n"
-            f"{settings.FRONTEND_ORIGIN.rstrip('/')}/my-bookings\n"
+            + next_step
         )
         delivered = send_mail(
             "StudyCircle tutoring session cancelled", message,

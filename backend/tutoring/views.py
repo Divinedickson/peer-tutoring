@@ -1,3 +1,4 @@
+from django.db.models import Q
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated, BasePermission
@@ -35,11 +36,11 @@ class CourseListView(TutoringView):
     http_method_names = ["get"]
 
     def get(self, request):
-        courses = Course.objects.filter(is_active=True, university__is_active=True).select_related("university")
+        courses = Course.objects.filter(Q(university__isnull=True) | Q(university__is_active=True), is_active=True).select_related("university")
         if "university" in request.query_params:
             university_id = serializers.IntegerField(min_value=1, max_value=9223372036854775807).run_validation(
                 request.query_params["university"])
-            courses = courses.filter(university_id=university_id)
+            courses = courses.filter(Q(university_id=university_id) | Q(university__isnull=True))
         return Response(CourseSerializer(courses, many=True).data)
 
 

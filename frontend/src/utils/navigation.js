@@ -4,7 +4,7 @@ import { filterOptions, universities } from '../data/filterOptions.js'
 import { defaultTutorFilters } from './tutorFilters.js'
 import { boundedSchoolName, hasLearnerSchool, unlistedSchoolId } from './schoolSelection.js'
 
-export const pagePaths = { assistant: '/assistant', tutors: '/tutors', browse: '/courses', sessions: '/sessions', mySessions: '/my-sessions', myBookings: '/my-bookings', availableSessions: '/available-sessions', createSession: '/create-session', teach: '/become-a-tutor', signin: '/sign-in', register: '/create-account', verify: '/verify-student-email', student: '/student-status' }
+export const pagePaths = { settings: '/account-settings', home: '/', tutoring: '/tutoring', assistant: '/assistant', tutors: '/tutors', browse: '/courses', sessions: '/sessions', mySessions: '/my-sessions', myBookings: '/my-bookings', availableSessions: '/available-sessions', createSession: '/create-session', teach: '/become-a-tutor', signin: '/sign-in', register: '/create-account', verify: '/verify-student-email', student: '/student-status' }
 export const defaultNavigation = {
   activePage: 'tutors', profileId: '', profileSection: 'profile',
   searchInput: '', selectedCourseId: '', selectedTutorId: '', filters: defaultTutorFilters,
@@ -21,7 +21,7 @@ export function safeSignInReturn(value) {
   if (typeof value !== 'string' || value.length > 4000 || !value.startsWith('/') || value.startsWith('//') || value.includes('\\') || /[\u0000-\u001f]/.test(value)) return '/tutors'
   try {
     const url = new URL(value, 'http://local.invalid')
-    if (url.origin !== 'http://local.invalid' || url.hash || !/^\/(?:tutors(?:\/[^/]+)?|courses|sessions|my-sessions|my-bookings|available-sessions|create-session|become-a-tutor|student-status|assistant)\/?$/.test(url.pathname)) return '/tutors'
+    if (url.origin !== 'http://local.invalid' || url.hash || !/^\/(?:tutors(?:\/[^/]+)?|courses|sessions|my-sessions|my-bookings|available-sessions|create-session|become-a-tutor|student-status|assistant|tutoring|account-settings)\/?$/.test(url.pathname)) return '/tutors'
     return url.pathname + url.search
   } catch { return '/tutors' }
 }
@@ -62,7 +62,7 @@ export function parseNavigation(location, previous = defaultNavigation) {
   let profileId = ''
   try { profileId = profileMatch ? decodeURIComponent(profileMatch[1]) : '' } catch { /* Malformed links use the missing-page screen. */ }
   const activePage = profileMatch && profileId ? (params.get('from') === 'sessions' ? 'sessions' : 'tutors')
-    : path === '/' ? 'tutors' : Object.keys(pagePaths).find((key) => pagePaths[key] === path) || 'not-found'
+    : path === '/' ? 'home' : Object.keys(pagePaths).find((key) => pagePaths[key] === path) || 'not-found'
   const next = { ...normalizeNavigation(previous), activePage, profileId, profileSection: params.get('section') || 'profile', notFoundPath: activePage === 'not-found' ? path : '' }
   if (['signin', 'register', 'verify'].includes(activePage)) {
     next.signInReturnTo = navigationHref(parseNavigation(safeSignInReturn(params.get('next'))))

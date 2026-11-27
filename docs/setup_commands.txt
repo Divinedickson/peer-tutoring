@@ -2071,3 +2071,118 @@ Attendance browser/Insomnia checks remain pending:
    users cannot inspect attendees or confirm. Automated repeats preserve times.
 No development data was reset or populated. Root Pipfile and prior Find a Tutor
 layout/search work were preserved. No staging, commits, or pushes.
+
+39. Student star ratings after both attendance confirmations
+-----------------------------------------------------------
+Booking now stores nullable rating (1-5) and rated_at. POST
+/api/tutoring/bookings/<booking_id>/rating/ accepts only an integer rating.
+The booked student must have a confirmed booking, a non-cancelled session
+whose end_at has passed, and both attendance timestamps on that booking.
+The server sets rated_at; duplicate submissions return 400 without changing
+the original rating. Group students qualify independently. Existing JWT
+account checks apply, but current university eligibility is not re-required
+for this historical feedback.
+
+The service locks course -> users in deterministic ID order -> session ->
+booking, then rechecks eligibility and uniqueness. A database range check and
+conditional unique(student, session) for non-null ratings protect direct and
+concurrent writes, including across cancelled/replacement bookings. Expected
+uniqueness errors are caught outside an inner atomic block. Ratings remain
+historical if a booking is later cancelled; editing/deleting ratings and text
+reviews are not implemented.
+
+My Bookings shows the star form using Django's can_rate flag and reloads saved
+rating/rated_at after submission. The auth client and account-scoped history
+store handle stale responses, failures and duplicate clicks. Available-session
+GET includes tutor_rating_average and tutor_rating_count across all submitted
+ratings for that tutor. Find a Tutor displays this aggregate once per tutor,
+or No ratings yet. for zero ratings. Course filtering does not recompute it.
+Meeting-link and attendee privacy remain unchanged.
+
+Commands and actual results (backend/ unless noted):
+- pipenv run python manage.py makemigrations tutoring
+  Generated/reviewed 0007_booking_rated_at_booking_rating_and_more:
+  two nullable columns, range check, conditional student/session uniqueness.
+- pipenv run python manage.py test --noinput
+  334 passed in 162.101 seconds on the separate PostgreSQL test database.
+  Existing signup failure tests deliberately log their injected exception.
+- pipenv run python manage.py test tutoring.tests_ratings --noinput
+  Final 12 passed in 5.767 seconds, including an additional one-on-one/lost-
+  university-eligibility test added after the full-suite run. Covers ownership,
+  attendance/end-time/cancellation eligibility, strict inputs, saved history,
+  duplicate/race handling, DB constraints, group independence and aggregation.
+- pipenv run python manage.py check: no issues.
+- pipenv run python manage.py makemigrations --check --dry-run: no changes.
+- pipenv run python manage.py migrate --plan: only tutoring.0007 pending.
+- frontend/: npm test: 231 passed.
+- frontend/: npm run build: passed.
+- frontend/: npm run lint: same three existing errors (useAppNavigation.js,
+  navigation.js, schoolSuggestions.js) and three existing warnings (App.jsx,
+  CreateAccount.jsx); no new findings.
+- git diff --check: passed.
+
+Development migration 0007 has NOT been applied. Apply it manually before
+using the updated backend; existing rows initially have no rating. No data
+was reset/populated and no dependencies were installed.
+
+Manual rating checks remain pending. See frontend/docs/backend-handoff.md:
+apply migration, sign in as the student owning TEST101 booking 6, confirm it
+is still eligible and both attendance timestamps exist, submit stars, refresh
+My Bookings, then check the tutor's aggregate on Find a Tutor with a fresh
+bookable TEST101 session. The previously user-confirmed outcomes are only
+attendance for session 8/booking 6 and opening Join meeting from My Sessions;
+neither is a manual verification of ratings. No staging, commits, or pushes.
+
+
+40. School-email-only signup, live Courses, and secondary Sign out
+-----------------------------------------------------------------
+Current routing supersedes the earlier account-only registration commands
+in this historical log: POST /api/accounts/register/ now returns 404.
+POST /api/accounts/student-register/ is the only public signup route.
+The caller audit found no React callers of the retired route; old backend
+route/serializer tests were replaced by current-contract regressions.
+Existing account-only /verify-email/, combined /verify-student-email/ and
+/student-resend-verification/, and university verification routes remain.
+Existing accounts, passwords, JWT sign-in and admin are unchanged.
+
+Signup still creates the account and pending membership atomically with
+an Idempotency-Key receipt. It validates school/domain, password and both
+eligibility declarations. One verification email is dispatched after commit;
+replaying the same request/key does not send another. The link's confirmation
+sets both account and membership email flags. Tests use in-memory email;
+they do not establish real inbox delivery. No model or migration changes.
+
+Courses now reads authenticated GET /api/tutoring/courses/ through the shared
+auth client. Real course code/title search and university-ID filtering replace
+sample categories/profiles/counts. Courses need an active login-email-verified
+account, not a verified university membership, and remain listed without any
+bookable tutor sessions. Loading, empty/filter-empty, server/error/retry and
+expired-sign-in states are implemented. Account changes clear data and abort
+stale reads. The legacy /sessions preview is separate and unchanged.
+
+Sign out in the account menu uses the shared secondary button role, full-width
+44px-minimum target, light/dark neutral surfaces, readable hover, visible
+keyboard focus, and native disabled state while sign-out is pending.
+
+Checks for this update:
+- backend/: pipenv run python manage.py test accounts tutoring.tests --noinput
+  115 passed on the separate PostgreSQL test database.
+- Full backend test suite: 342 passed on the separate PostgreSQL test database.
+  Ran Django test --noinput through execute_from_command_line, with
+  EMAIL_VERIFICATION_CONSOLE_COPY=false set in-process before settings loaded
+  to suppress local terminal copies of verification messages.
+- backend/: pipenv run python manage.py check: no issues.
+- backend/: pipenv run python manage.py makemigrations --check --dry-run:
+  no changes detected; no development migrations applied.
+- frontend/: npm test: 251 passed (including course loading/filtering,
+  authenticated contracts, stale responses, account clearing and rendered UI).
+- frontend/: npm run build: passed.
+- Changed-file ESLint: no errors/new findings; two existing App.jsx warnings.
+- Full npm run lint: existing three errors (useAppNavigation.js, navigation.js,
+  schoolSuggestions.js) and three warnings (App.jsx, CreateAccount.jsx).
+
+Pending browser checks: fresh approved school-email signup, one email and
+combined link confirmation, existing-account login, desktop/mobile Sign out
+hover/focus in both themes, and real Courses search/filter/refresh including
+a course with no available tutor session. See frontend/docs/backend-handoff.md.
+- git diff --check: passed for this update.

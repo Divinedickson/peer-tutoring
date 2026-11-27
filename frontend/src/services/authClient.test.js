@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { setImmediate } from 'node:timers'
 import assert from 'node:assert/strict'
 import { accountInitials, accountName, AuthError, createAuthClient } from './authClient.js'
 
@@ -178,4 +179,65 @@ test('header identity comes from the returned account, including empty names', (
   assert.equal(accountInitials(account), 'TL')
   assert.equal(accountName({ email: 'person@example.test' }), 'person@example.test')
   assert.equal(accountInitials({ email: 'person@example.test' }), 'PE')
+})
+
+
+test('account deletion sends only password and confirmation, deduplicates, clears auth after success', async () => {
+  let resolveDeletion
+  let deletes = 0
+  const events = []
+  const now = 1800000000000
+  const client = createAuthClient({ now: () => now, cookieLock: (task) => task(), onAccountChange: (type) => events.push(type), fetchImpl: async (path, options) => {
+    if (path.endsWith('/csrf/')) return json({ csrfToken: 'test-csrf' })
+    if (path.endsWith('/login/')) return json({ access: jwt(now), user: account })
+    assert.equal(path, '/api/accounts/delete/')
+    assert.match(options.headers.Authorization, /^Bearer /)
+    assert.deepEqual(JSON.parse(options.body), { password: ' exact password ', confirm: true })
+    deletes++
+    return new Promise((resolve) => { resolveDeletion = resolve })
+  } })
+  await client.signIn('test@example.com', 'test')
+  const first = client.deleteAccount(7, ' exact password ', true)
+  const second = client.deleteAccount(7, ' exact password ', true)
+  assert.equal(first, second)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(client.getSnapshot().user.id, 7)
+  resolveDeletion(new Response(null, { status: 204 }))
+  assert.equal(await first, true)
+  assert.equal(deletes, 1)
+  assert.equal(client.getSnapshot().user, null)
+  assert.equal(events.at(-1), 'signed-out')
+})
+
+test('failed deletion keeps sign-in and never accepts a different account or missing confirmation', async () => {
+  const now = 1800000000000
+  let deletes = 0
+  const client = createAuthClient({ now: () => now, cookieLock: (task) => task(), fetchImpl: async (path) => {
+    if (path.endsWith('/csrf/')) return json({ csrfToken: 'csrf' })
+    if (path.endsWith('/login/')) return json({ access: jwt(now), user: account })
+    deletes++
+    return json({ password: ['Incorrect.'] }, 400)
+  } })
+  await client.signIn('test@example.com', 'test')
+  await assert.rejects(client.deleteAccount(8, 'test', true), { code: 'validation' })
+  await assert.rejects(client.deleteAccount(7, 'test', false), { code: 'validation' })
+  await assert.rejects(client.deleteAccount(7, 'test', true), { code: 'validation' })
+  assert.equal(deletes, 1)
+  assert.equal(client.getSnapshot().user.id, 7)
+})
+
+test('late deletion response cannot clear a switched account or report success for it', async () => {
+  const now = 1800000000000
+  let resolveDeletion
+  const client = createAuthClient({ now: () => now, cookieLock: (task) => task(), fetchImpl: async (path) => {
+    if (path.endsWith('/csrf/')) return json({ csrfToken: 'csrf' })
+    if (path.endsWith('/login/')) return json({ access: jwt(now), user: account })
+    return new Promise((resolve) => { resolveDeletion = resolve })
+  } })
+  await client.signIn('test@example.com', 'test')
+  const pending = client.deleteAccount(7, 'test', true)
+  await new Promise((resolve) => setImmediate(resolve))
+  await client.receiveAccountChange('signed-out')
+  resolveDeletion(new Response(null, { status: 204 }))
+  assert.equal(await pending, false)
 })

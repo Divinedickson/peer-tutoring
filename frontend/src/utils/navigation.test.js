@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { defaultNavigation, navigationHref, normalizeNavigation, parseNavigation } from './navigation.js'
 
 test('page URLs support direct loading and trailing slashes', () => {
-  for (const [path, page] of [['/', 'tutors'], ['/tutors/', 'tutors'], ['/courses', 'browse'], ['/sessions', 'sessions'], ['/become-a-tutor', 'teach']]) {
+  for (const [path, page] of [['/', 'home'], ['/tutors/', 'tutors'], ['/courses', 'browse'], ['/sessions', 'sessions'], ['/become-a-tutor', 'teach']]) {
     assert.equal(parseNavigation(path).activePage, page)
   }
   assert.equal(parseNavigation('/missing/page').activePage, 'not-found')

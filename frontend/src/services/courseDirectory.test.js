@@ -77,3 +77,9 @@ test('API discards course results if the authenticated account changes during th
     fetchImpl: async () => { userId = 8; return response(courses) } })
   await assert.rejects(api.courses(7), { code: 'signin' })
 })
+
+ test('shared course metadata is accepted with null university fields', async () => {
+  const course = { id: 55, code: 'PHYS101', title: 'Physics I', university: null, university_name: null }
+  const api = createTutoringApi({ auth, fetchImpl: async () => response([course]) })
+  assert.deepEqual(await api.courses(7), [course])
+})

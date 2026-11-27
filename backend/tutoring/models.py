@@ -11,7 +11,7 @@ from universities.eligibility import require_university_eligibility
 
 
 class Course(models.Model):
-    university = models.ForeignKey("universities.University", on_delete=models.PROTECT, related_name="courses")
+    university = models.ForeignKey("universities.University", on_delete=models.PROTECT, related_name="courses", null=True, blank=True, help_text="Leave blank for a shared course available across universities.")
     code = models.CharField(max_length=50)
     title = models.CharField(max_length=255)
     is_active = models.BooleanField(default=True)
@@ -23,6 +23,8 @@ class Course(models.Model):
         constraints = [
             models.UniqueConstraint(models.F("university"), Upper(Trim("code")),
                                     name="unique_course_code_per_university"),
+            models.UniqueConstraint(Upper(Trim("code")), condition=models.Q(university__isnull=True),
+                                    name="unique_shared_course_code"),
         ]
 
     def clean_fields(self, exclude=None):
