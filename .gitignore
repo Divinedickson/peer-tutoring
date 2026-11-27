@@ -40,3 +40,6 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
+
+# Collected Django static assets (generated at build time)
+backend/staticfiles/

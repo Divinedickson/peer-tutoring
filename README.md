@@ -22,6 +22,8 @@ Provide free peer tutoring through individual and group sessions.
 
 ## Engineering guide
 
+Read the [Render and Vercel deployment guide](docs/deployment.md) for production configuration, email options, first-deploy commands, and launch checks.
+
 Read the [engineering walkthrough](docs/engineering_walkthrough.md) for a beginner-friendly explanation of the implemented backend, frontend boundary, authentication flows, university models, and testing.
 
 Read the [StudyCircle Assistant guide](docs/studycircle-assistant.md) for the signed-in chat drawer, request flow, provider setup, live session search, and verification checklist.
