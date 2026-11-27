@@ -83,6 +83,9 @@ export function createAuthClient({ fetchImpl = (...args) => globalThis.fetch(...
     const timer = setTimeout(abort, timeoutMs)
     try {
       const response = await fetchImpl(`/api/accounts/${path}/`, {
+        // Override the page's no-referrer policy only for same-origin API calls.
+        // Firefox can otherwise send Origin: null on POST, failing Django CSRF.
+        referrerPolicy: 'same-origin',
         method, credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
         headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

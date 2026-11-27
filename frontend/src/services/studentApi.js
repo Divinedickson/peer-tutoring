@@ -16,6 +16,7 @@ export function createStudentApi({ fetchImpl = (...args) => fetch(...args), getA
       const access = authenticated ? await getAccessToken() : ''
       if (signal?.aborted) throw new StudentApiError('aborted', 'Request cancelled.')
       const response = await fetchImpl(path, { method: body === undefined ? 'GET' : 'POST', mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal,
+        referrerPolicy: 'same-origin',
         headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(access ? { Authorization: `Bearer ${access}` } : {}), ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })

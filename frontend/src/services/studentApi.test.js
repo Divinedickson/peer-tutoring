@@ -1,9 +1,31 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createStudentApi } from './studentApi.js'
 import { captureStudentVerification, getStudentVerificationToken, clearStudentVerificationToken } from '../utils/verificationToken.js'
 
 const response = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
+
+test('verification and reset POSTs override referrer policy without changing page-wide privacy', async () => {
+  const calls = []
+  const api = createStudentApi({ fetchImpl: async (path, options) => {
+    calls.push(path)
+    assert.equal(options.referrerPolicy, 'same-origin')
+    assert.equal(options.mode, 'same-origin')
+    assert.equal(options.credentials, 'same-origin')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.redirect, 'error')
+    assert.equal(options.cache, 'no-store')
+    return response({ email_verified: true, membership_email_verified: true, detail: 'Success' })
+  } })
+  await api.verify('test-fixture')
+  await api.resend('student@example.test')
+  await api.requestPasswordReset('student@example.test')
+  await api.confirmPasswordReset({ uid: 'test', token: 'test-fixture', password: 'test-only' })
+  assert.deepEqual(calls, ['/api/accounts/verify-student-email/', '/api/accounts/student-resend-verification/',
+    '/api/accounts/password-reset/', '/api/accounts/password-reset/confirm/'])
+  assert.match(readFileSync(new URL('../../index.html', import.meta.url), 'utf8'), /<meta name="referrer" content="no-referrer"\s*\/>/)
+})
 
 test('student registration uses its explicit new contract and never falls back to legacy register', async () => {
   const calls = []

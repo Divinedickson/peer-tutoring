@@ -11,6 +11,7 @@ function fixture(overrides = {}) {
   let time = 1800000000000
   const state = { signedIn: false, csrf: '', csrfCount: 0, calls: [], user: account, fail: false, badCredentials: false, csrfReject: 0, ...overrides }
   const fetchImpl = async (url, options) => {
+    assert.equal(options.referrerPolicy, 'same-origin')
     state.calls.push({ url, method: options.method, credentials: options.credentials, mode: options.mode, cache: options.cache, redirect: options.redirect })
     if (state.fail) throw new TypeError('A private internal connection detail')
     if (url.endsWith('/csrf/')) { state.csrf = `csrf-${++state.csrfCount}`; return json({ csrfToken: state.csrf }) }
@@ -76,6 +77,20 @@ test('an absent or expired refresh cookie means signed out, not a connection err
   await client.initialize()
   assert.equal(client.getSnapshot().phase, 'anonymous')
   assert.equal(client.getSnapshot().restoreError, '')
+})
+
+test('private-window startup, login, restoration and logout override the page referrer policy', async () => {
+  const { client, state } = fixture()
+  await client.initialize()
+  assert.equal(client.getSnapshot().phase, 'anonymous')
+  await client.signIn(account.email, 'test-only')
+  await client.restore()
+  assert.equal(client.getSnapshot().phase, 'authenticated')
+  await client.signOut()
+  assert.equal(client.getSnapshot().phase, 'anonymous')
+  for (const action of ['csrf', 'refresh', 'login', 'me', 'logout']) {
+    assert.ok(state.calls.some(({ url }) => url.endsWith(`/${action}/`)))
+  }
 })
 
 test('an unavailable service can recover without a fake account or leaked backend errors', async () => {
