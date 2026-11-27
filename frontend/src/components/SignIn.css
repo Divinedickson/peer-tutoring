@@ -61,3 +61,6 @@
 .sign-in-password { --password-action-width: max(64px, 4.25rem); }
 .sign-in-password input { padding-right: calc(var(--password-action-width) + 8px); }
 .sign-in-password > button { width: var(--password-action-width); }
+
+.sign-in-password-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sign-in-password-heading a { color: var(--color-brand); font-size: .8125rem; text-underline-offset: 3px; }

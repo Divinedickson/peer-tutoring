@@ -1,3 +1,4 @@
+from .password_reset import PasswordResetRequestView, PasswordResetConfirmView
 from django.urls import path
 
 from .deletion_views import DeleteAccountView
@@ -9,6 +10,8 @@ from .student_views import StudentRegisterView, VerifyStudentEmailView, StudentR
 app_name = "accounts"
 
 urlpatterns = [
+    path("password-reset/", PasswordResetRequestView.as_view(), name="password-reset"),
+    path("password-reset/confirm/", PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
     path("delete/", DeleteAccountView.as_view(), name="delete-account"),
     path("student-register/", StudentRegisterView.as_view(), name="student-register"),
     path("verify-student-email/", VerifyStudentEmailView.as_view(), name="verify-student-email"),

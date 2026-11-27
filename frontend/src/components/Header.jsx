@@ -92,7 +92,7 @@ function Header({ activePage, onNavigate, hrefForPage, motion, theme, auth, tuto
               : activePage !== 'signin' && <AppLink className="header-sign-in" href={hrefForPage('signin')} data-focus-key="sign-in" onNavigate={() => navigateTo('signin')}>Sign in</AppLink>}
             {!auth.user && activePage !== 'register' && <AppLink className="header-sign-in header-create-account" href={hrefForPage('register')} onNavigate={() => navigateTo('register')}>Create account</AppLink>}
             <div className="mobile-header-menu" ref={menuRef} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false) }}>
-              <button className="mobile-menu-trigger" ref={menuTriggerRef} type="button" aria-label="Site menu" title="Site menu" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuOpen((open) => !open)}>
+              <button className="mobile-menu-trigger" ref={menuTriggerRef} type="button" aria-label={auth.user ? "Account menu" : "Site menu"} title={auth.user ? "Account menu" : "Site menu"} aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuOpen((open) => !open)}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
                   <path d={menuOpen ? 'm6 6 12 12M18 6 6 18' : 'M5 6h14M5 12h14M5 18h14'} />
                 </svg>
@@ -105,7 +105,7 @@ function Header({ activePage, onNavigate, hrefForPage, motion, theme, auth, tuto
                   <AppLink className="mobile-menu-link" href={hrefForPage('availableSessions')} aria-current={activePage === 'availableSessions' ? 'page' : undefined} onNavigate={() => navigateTo('availableSessions')}>Available sessions</AppLink>
                   <AppLink className="mobile-menu-link account-menu-bookings" href={hrefForPage('myBookings')} aria-current={activePage === 'myBookings' ? 'page' : undefined} onNavigate={() => navigateTo('myBookings')}>My Bookings</AppLink>
                   <AppLink className="mobile-menu-link account-menu-sessions" href={hrefForPage('mySessions')} aria-current={activePage === 'mySessions' ? 'page' : undefined} onNavigate={() => navigateTo('mySessions')}>My Sessions</AppLink>
-                  <AppLink className="mobile-menu-link" href={hrefForPage('settings')} onNavigate={() => navigateTo('settings')}>Account Settings</AppLink>
+                  <AppLink className="mobile-menu-link account-menu-settings" href={hrefForPage('settings')} onNavigate={() => navigateTo('settings')}>Account Settings</AppLink>
                   <button type="button" className="account-menu-action application-secondary" disabled={auth.signingOut} onClick={async () => { if (auth.signingOut) return; if (await auth.signOut()) setMenuOpen(false) }}>{auth.signingOut ? 'Signing out…' : 'Sign out'}</button>
                   {auth.logoutError && <p className="account-menu-error" role="alert">{auth.logoutError}</p>}
                 </section>}

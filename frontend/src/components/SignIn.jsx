@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import AppLink from './AppLink.jsx'
 import './SignIn.css'
 
-export default function SignIn({ auth, returnHref, onReturn, headingRef, registerHref, onRegister }) {
+export default function SignIn({ auth, headingRef, registerHref, onRegister }) {
   const id = useId()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -79,7 +79,8 @@ export default function SignIn({ auth, returnHref, onReturn, headingRef, registe
               {fields.email && <p className="sign-in-field-error" id={id + '-email-error'}>{fields.email}</p>}
             </div>
             <div className="sign-in-field">
-              <label htmlFor={id + '-password'}>Password</label>
+              <div className="sign-in-password-heading"><label htmlFor={id + '-password'}>Password</label>
+                <a href="/forgot-password">Forgot password?</a></div>
               <div className="sign-in-password">
                 <input id={id + '-password'} ref={passwordRef} name="password" type={visible ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => { setPassword(event.target.value); setFields((current) => ({ ...current, password: '' })) }} disabled={busy || retrying} aria-invalid={Boolean(fields.password) || undefined} aria-describedby={fields.password ? id + '-password-error' : undefined} />
                 <button type="button" disabled={busy || retrying} aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible((current) => !current)}>{visible ? 'Hide' : 'Show'}</button>
@@ -91,7 +92,6 @@ export default function SignIn({ auth, returnHref, onReturn, headingRef, registe
           </form>
           <p className="student-account-switch">New to StudyCircle? <AppLink href={registerHref} onNavigate={onRegister}>Create a student account</AppLink></p>
           <details className="sign-in-help"><summary>Having trouble signing in?</summary><p>Check your email address and password. If you recently created an account, verify your email before signing in.</p></details>
-          <AppLink className="sign-in-return application-secondary" href={returnHref} onNavigate={onReturn}><span aria-hidden="true">←</span> Back to where you left off</AppLink>
         </div>
       </div>
     </section>

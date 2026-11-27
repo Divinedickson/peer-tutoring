@@ -39,7 +39,7 @@ export function createWorkspaceAccess(userId, api = tutoringApi) {
 
 export function showWorkspace(auth, page) {
   return auth.phase === 'authenticated' && Boolean(auth.user?.id)
-    && !['home', 'signin', 'register', 'verify'].includes(page)
+    && !['home', 'signin', 'register', 'verify', 'forgotPassword', 'resetPassword'].includes(page)
 }
 
 export function watchWorkspaceAccess(access, userId, windowTarget = window, documentTarget = document) {

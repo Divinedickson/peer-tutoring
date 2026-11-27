@@ -15,6 +15,7 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.utils import get_md5_hash_password
 
 from .authentication import eligible_user
 from .serializers import RegisterResponseSerializer
@@ -105,7 +106,7 @@ class RefreshView(CookieActionView):
                 user = get_user_model().objects.get(
                     **{api_settings.USER_ID_FIELD: token[api_settings.USER_ID_CLAIM]}
                 )
-                if not eligible_user(user):
+                if not eligible_user(user) or token.get(api_settings.REVOKE_TOKEN_CLAIM) != get_md5_hash_password(user.password):
                     raise TokenError("Ineligible account")
                 serializer = TokenRefreshSerializer(data={"refresh": raw})
                 serializer.is_valid(raise_exception=True)

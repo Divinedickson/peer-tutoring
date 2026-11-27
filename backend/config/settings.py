@@ -69,6 +69,7 @@ SIMPLE_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
     "AUTH_HEADER_TYPES": ("Bearer",),
+    "CHECK_REVOKE_TOKEN": True,
     "USER_AUTHENTICATION_RULE": "accounts.authentication.eligible_user",
 }
 EMAIL_VERIFICATION_TIMEOUT_SECONDS = 86400
@@ -174,3 +175,6 @@ ASSISTANT_PROVIDER = os.environ.get("ASSISTANT_PROVIDER", "groq" if GROQ_API_KEY
 ASSISTANT_MODEL = os.environ.get(
     "ASSISTANT_MODEL", "openai/gpt-oss-20b" if ASSISTANT_PROVIDER == "groq" else "gpt-4.1-mini"
 )
+
+# Password reset links expire after one hour.
+PASSWORD_RESET_TIMEOUT = 3600

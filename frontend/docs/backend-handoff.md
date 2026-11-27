@@ -589,3 +589,64 @@ homepage, the freed seat, the removed hosted session and dependent history, and
 two individual console/inbox notices linking to Find a Tutor. Verify a second
 device's old sign-in can no longer access protected data or refresh. Real-account
 deletion and live browser/inbox verification have not been performed.
+
+### Account settings, sign-in return, and password recovery
+
+Account Settings already had the password-confirmed deletion form and authenticated
+endpoint. A desktop CSS rule hid its menu link; it is now explicitly visible in
+both layouts, under the labeled Account menu. Deletion behavior is unchanged.
+The sign-in page no longer offers "Back to where you left off"; automatic safe
+internal-page return remains in the navigation hook.
+
+The shared layout alone renders WorkspaceBar. Its React key previously collided
+with the sibling Assistant key when both used the account ID. They now use distinct
+prefixes. The browser regression signs in from Courses and returns without a
+reload, checks exactly one workspace with Learning selected, checks restoration,
+and covers student/tutor menus at 1280px and 390px. Restoring the old keys reproduced
+three duplicate-key warnings; the fixture did not consistently reproduce a visible
+second bar. Public account pages and restoration keep the workspace hidden.
+
+Password recovery did not previously exist. Forgot password links to
+`/forgot-password`; POST `/api/accounts/password-reset/` gives the same confirmation
+for known and unknown addresses. Active accounts with usable passwords receive an
+individual email through the existing Django email configuration. The configured
+FRONTEND_ORIGIN supplies `/reset-password?uid=...&token=...`. Django's password-reset
+token generator supplies a one-hour, single-use token. POST
+`/api/accounts/password-reset/confirm/` validates the token and password under a user
+row lock. The frontend keeps credentials in component state and removes them from
+the URL; reopening the original email link is necessary if that page is reloaded.
+No new model or migration is needed. Reset does not verify email or school membership.
+
+Simple JWT password-change revocation is enabled for access tokens, with an explicit
+matching check in refresh. Django session hashes also invalidate prior sessions.
+Tokens issued before this configuration lack the password claim and require a fresh
+sign-in. Reset endpoints use the existing local-cache throttle (10 requests per IP
+per hour); distributed rate enforcement remains deployment work. Delivery failures
+log a generic message and retain the generic request confirmation. There is no durable
+email retry queue. Console delivery remains the default; real SMTP uses the existing
+email environment configuration.
+
+Checks: 107 accounts tests passed on the separate PostgreSQL test database; the four
+reset tests passed again after adding Django-session invalidation coverage. All 284
+frontend unit tests and the production build passed. System and migration-drift
+checks passed. The desktop/mobile navigation regression uses API fixtures. A separate
+opt-in Django LiveServer browser test also passed: a disposable test-database account
+requested recovery from React, followed the actual link captured from Django
+in-memory email, reset its password and signed in with the new password. No live
+account was changed and real provider/inbox delivery remains unverified. Changed-file
+lint has no new findings; existing App hook-dependency and navigation control-regex
+findings remain. git diff --check passed.
+
+Real inbox check (pending): use a disposable account, keep a second
+browser signed in, request a reset, follow the emailed link and choose a new password.
+Verify old-password rejection, new-password sign-in, rejection of a reused link and
+of protected requests/refresh from the old browser. Repeat the request with an unknown
+address and compare the generic confirmation. Do not publish the link or password.
+Run the browser regression with Vite running: `node tests/account-flows.browser.mjs`
+from frontend, using an available Playwright installation (`PLAYWRIGHT_MODULE` can
+specify its module URL); APP_URL defaults to http://127.0.0.1:5178.
+
+For the real Django browser reset test, run Vite on port 5178, set
+STUDYCIRCLE_BROWSER_TESTS=1 and PLAYWRIGHT_MODULE to the available Playwright module,
+then run `pipenv run python manage.py test accounts.tests_password_reset_browser --noinput`
+from backend. This test uses Django's separate test database and skips unless explicitly enabled.

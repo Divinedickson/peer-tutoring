@@ -4,7 +4,7 @@ import { filterOptions, universities } from '../data/filterOptions.js'
 import { defaultTutorFilters } from './tutorFilters.js'
 import { boundedSchoolName, hasLearnerSchool, unlistedSchoolId } from './schoolSelection.js'
 
-export const pagePaths = { settings: '/account-settings', home: '/', tutoring: '/tutoring', assistant: '/assistant', tutors: '/tutors', browse: '/courses', sessions: '/sessions', mySessions: '/my-sessions', myBookings: '/my-bookings', availableSessions: '/available-sessions', createSession: '/create-session', teach: '/become-a-tutor', signin: '/sign-in', register: '/create-account', verify: '/verify-student-email', student: '/student-status' }
+export const pagePaths = { forgotPassword: '/forgot-password', resetPassword: '/reset-password', settings: '/account-settings', home: '/', tutoring: '/tutoring', assistant: '/assistant', tutors: '/tutors', browse: '/courses', sessions: '/sessions', mySessions: '/my-sessions', myBookings: '/my-bookings', availableSessions: '/available-sessions', createSession: '/create-session', teach: '/become-a-tutor', signin: '/sign-in', register: '/create-account', verify: '/verify-student-email', student: '/student-status' }
 export const defaultNavigation = {
   activePage: 'tutors', profileId: '', profileSection: 'profile',
   searchInput: '', selectedCourseId: '', selectedTutorId: '', filters: defaultTutorFilters,

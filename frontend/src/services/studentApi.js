@@ -26,6 +26,9 @@ export function createStudentApi({ fetchImpl = (...args) => fetch(...args), getA
         if (response.status === 404 && authenticated) throw new StudentApiError('missing', 'No student school is saved on this account yet.')
         if (response.status === 429) throw new StudentApiError('limited', 'Please wait before trying again.', {}, Math.min(3600, Math.max(1, Number(response.headers.get('Retry-After')) || 60)))
         if (response.status === 401) throw new StudentApiError('signin', 'Please sign in again to check your student account.')
+        if (response.status === 400 && path.includes('/password-reset/')) {
+          throw new StudentApiError('validation', data.password?.[0] || data.email?.[0] || data.detail || 'This reset link is invalid or incomplete. Request a new link.')
+        }
         if (response.status === 400) {
           const allowed = ['first_name', 'last_name', 'email', 'password', 'password_confirm', 'university', 'current_student_confirmed', 'age_18_or_older_confirmed', 'student_year', 'name', 'country']
           const fields = Object.fromEntries(allowed.flatMap((key) => { const message = Array.isArray(data?.[key]) ? data[key][0] : data?.[key]; return typeof message === 'string' ? [[key, message.slice(0, 250)]] : [] }))
@@ -42,6 +45,8 @@ export function createStudentApi({ fetchImpl = (...args) => fetch(...args), getA
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort) }
   }
   return {
+    requestPasswordReset: (email, signal) => request('/api/accounts/password-reset/', { body: { email }, signal }),
+    confirmPasswordReset: (payload, signal) => request('/api/accounts/password-reset/confirm/', { body: payload, signal }),
     schools: async (signal) => {
       const data = await request('/api/universities/', { signal })
       if (signal?.aborted) throw new StudentApiError('aborted', 'Request cancelled.')

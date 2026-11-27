@@ -5,6 +5,7 @@
 
 /* Keep this account action available in the menu on desktop and mobile. */
 .mobile-menu-panel .account-menu-section .account-menu-bookings,
+.mobile-menu-panel .account-menu-section .account-menu-settings,
 .mobile-menu-panel .account-menu-section .account-menu-sessions { display: block; }
 
 .header-inner {

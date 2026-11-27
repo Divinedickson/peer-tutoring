@@ -1,3 +1,4 @@
+import PasswordReset from './components/PasswordReset.jsx'
 import { useEffect, useRef, useState } from 'react'
 import AccountSettings from './components/AccountSettings.jsx'
 import Home from './components/Home.jsx'
@@ -76,15 +77,17 @@ function App() {
   return (
     <div className="app-shell">
       <Header activePage={activePage} onNavigate={navigatePage} hrefForPage={hrefForPage} motion={motion} theme={theme} auth={auth} tutorApproved={tutorApproved} />
-      {showWorkspace(auth, activePage) && <WorkspaceBar key={auth.user.id} userId={auth.user.id} activePage={activePage} hrefForPage={hrefForPage} onNavigate={navigatePage} onAccess={setWorkspace} />}
+      {showWorkspace(auth, activePage) && <WorkspaceBar key={`workspace-${auth.user.id}`} userId={auth.user.id} activePage={activePage} hrefForPage={hrefForPage} onNavigate={navigatePage} onAccess={setWorkspace} />}
       <main className="main-content" id="main-content">
         {accountDeleted && !auth.user && activePage === 'home' && <p role="status">Your account has been deleted.</p>}
         {missingPage ? <MissingPage profile={Boolean(profileId)} hrefForPage={hrefForPage} onNavigate={navigatePage} /> : activePage === 'home' ? (
           auth.phase === 'checking' ? <p role="status">Checking your sign-in...</p> : <Home hrefForPage={hrefForPage} onNavigate={navigatePage} />
         ) : activePage === 'settings' ? (
           <AccountSettings key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} onDeleted={() => { setAccountDeleted(true); navigatePage('home') }} />
+        ) : ['forgotPassword', 'resetPassword'].includes(activePage) ? (
+          <PasswordReset key={activePage} confirm={activePage === 'resetPassword'} />
         ) : activePage === 'signin' ? (
-          <SignIn auth={auth} returnHref={navigation.state.signInReturnTo} onReturn={navigation.completeSignIn} headingRef={signInHeadingRef} registerHref={hrefForPage('register')} onRegister={() => navigatePage('register')} />
+          <SignIn auth={auth} headingRef={signInHeadingRef} registerHref={hrefForPage('register')} onRegister={() => navigatePage('register')} />
         ) : activePage === 'register' && !auth.user ? (
           <CreateAccount signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} headingRef={signInHeadingRef} />
         ) : activePage === 'verify' ? (
@@ -113,7 +116,7 @@ function App() {
           <BecomeTutor key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} schoolStatusHref={hrefForPage('student')} onSchoolStatus={() => navigatePage('student')} createSessionHref={hrefForPage('createSession')} onCreateSession={() => navigatePage('createSession')} />
         )}
       </main>
-      <Assistant key={auth.user?.id || 'guest'} auth={auth} onSignIn={navigation.beginSignIn}
+      <Assistant key={`assistant-${auth.user?.id || 'guest'}`} auth={auth} onSignIn={navigation.beginSignIn}
         legacyRoute={activePage === 'assistant'} onLegacyHandled={() => navigation.update({ activePage: 'tutors', profileId: '' })} />
     </div>
   )
