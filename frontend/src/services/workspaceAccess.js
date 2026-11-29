@@ -22,8 +22,9 @@ export function createWorkspaceAccess(userId, api = tutoringApi) {
     const current = controller
     update(initial())
     try {
-      const { applications, courses, university } = await api.applicationForm(userId, current.signal)
-      const activeCourses = new Set(courses.filter((course) => course.university === university).map((course) => course.id))
+      const { applications, courses } = await api.applicationForm(userId, current.signal)
+      // applicationForm already includes shared courses and eligible school courses.
+      const activeCourses = new Set(courses.map((course) => course.id))
       if (active && !current.signal.aborted) update({ phase: 'ready',
         approved: applications.some((row) => row.status === 'approved' && activeCourses.has(row.course)),
         pending: applications.filter((row) => row.status === 'pending').length, error: null })
