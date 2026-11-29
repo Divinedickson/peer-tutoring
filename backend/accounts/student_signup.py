@@ -43,6 +43,7 @@ def send_student_email(signup):
         "Verify your StudyCircle student email",
         "Confirm the email used for your StudyCircle account and university membership.\n\n"
         f"{link}\n\nThis link expires after {settings.STUDENT_EMAIL_VERIFICATION_TIMEOUT_SECONDS} seconds.\n"
+        "You can use any unexpired verification link for this signup. Once you confirm, all its links stop working.\n"
         "Open it and choose Confirm school email. If you did not request this, ignore this message.\n",
         settings.DEFAULT_FROM_EMAIL, [signup.identity["email"]], fail_silently=False,
     ) == 1
@@ -170,8 +171,10 @@ def resend_student(email):
         now = timezone.now()
         if signup.last_sent_at and (now - signup.last_sent_at).total_seconds() < settings.STUDENT_RESEND_COOLDOWN_SECONDS:
             return
-        signup.verification_nonce, signup.last_sent_at = uuid.uuid4(), now
-        signup.save(update_fields=["verification_nonce", "last_sent_at"])
+        # Keep pending links valid regardless of delivery order. Each signed
+        # timestamp controls its own expiry; locked verification consumes them all.
+        signup.last_sent_at = now
+        signup.save(update_fields=["last_sent_at"])
         def deliver():
             try:
                 send_student_email(signup)

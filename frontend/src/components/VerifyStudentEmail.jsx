@@ -24,7 +24,7 @@ export function ResendStudentEmail({ initialEmail = '' }) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setMessage('Enter your school email address.'); return }
     busyRef.current = true; setBusy(true); setMessage('')
     const controller = new AbortController(); abortRef.current = controller
-    try { await studentApi.resend(email, controller.signal); if (!controller.signal.aborted) { setSent(true); setMessage('If this address belongs to an unverified student account, a new verification link will be sent. Check your inbox and spam folder.') } }
+    try { await studentApi.resend(email, controller.signal); if (!controller.signal.aborted) { setSent(true); setMessage('If this address belongs to an unverified student account, a new verification link will be sent. Check your inbox and spam folder. You can use any unexpired link for this signup; confirming once makes all its links stop working.') } }
     catch (error) { if (!controller.signal.aborted) setMessage(error.message) }
     finally { busyRef.current = false; if (!controller.signal.aborted) setBusy(false) }
   }

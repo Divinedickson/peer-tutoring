@@ -6,6 +6,7 @@ from threading import Barrier, Event
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail, signing
 from django.core.cache import cache
@@ -26,6 +27,7 @@ RESEND = "/api/accounts/student-resend-verification/"
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                   EMAIL_VERIFICATION_CONSOLE_COPY=False,
                    FRONTEND_ORIGIN="http://localhost:5173", DEBUG=True,
                    PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class StudentSignupTests(TransactionTestCase):
@@ -250,7 +252,7 @@ class StudentSignupTests(TransactionTestCase):
         UniversityMembership.objects.filter(pk=signup.membership_id).update(university=other)
         self.assertEqual(self.verify(token).status_code, 400)
 
-    def test_resend_generic_response_cooldown_and_nonce_rotation(self):
+    def test_resend_generic_response_cooldown_and_stable_nonce(self):
         signup = self.signup()
         old = verification_token(signup)
         unknown = self.client.post(RESEND, {"email": "unknown@students.example.edu"}, format="json")
@@ -261,11 +263,63 @@ class StudentSignupTests(TransactionTestCase):
             result = self.client.post(RESEND, {"email": self.payload["email"]}, format="json")
         self.assertEqual(result.data, unknown.data)
         self.assertEqual(len(mail.outbox), 2)
-        self.assertEqual(self.verify(old).status_code, 400)
+        nonce = signup.verification_nonce
         signup.refresh_from_db()
-        self.assertEqual(self.verify(verification_token(signup)).status_code, 200)
+        self.assertEqual(signup.verification_nonce, nonce)
+        self.assertEqual(self.verify(old).status_code, 200)
+        self.assertEqual(self.verify(verification_token(signup)).status_code, 400)
         self.assertEqual(self.client.post(RESEND, {"email": self.payload["email"]}, format="json").data, unknown.data)
         self.assertEqual(len(mail.outbox), 2)
+
+    def issued_links(self):
+        issued_at = int(time.time())
+        with patch("django.core.signing.time.time", return_value=issued_at):
+            signup = self.signup()
+        with override_settings(STUDENT_RESEND_COOLDOWN_SECONDS=0), patch(
+                "django.core.signing.time.time", return_value=issued_at + 120):
+            self.assertEqual(self.client.post(RESEND, {"email": self.payload["email"]}, format="json").status_code, 200)
+        tokens = [parse_qs(urlsplit(next(line for line in message.body.splitlines()
+                  if "/verify-student-email?" in line)).query)["token"][0] for message in mail.outbox]
+        self.assertEqual(len(tokens), 2)
+        self.assertNotEqual(*tokens)
+        self.assertIn("any unexpired verification link", mail.outbox[-1].body)
+        return signup, tokens, issued_at
+
+    def assert_verified(self, signup):
+        signup.user.refresh_from_db()
+        signup.membership.refresh_from_db()
+        self.assertTrue(signup.user.email_verified)
+        self.assertTrue(signup.membership.email_verified)
+        self.assertIsNotNone(signup.membership.verified_at)
+
+    def test_original_email_link_can_win_after_resend(self):
+        signup, tokens, _ = self.issued_links()
+        self.assertEqual(self.verify(tokens[0]).status_code, 200)
+        self.assert_verified(signup)
+        self.assertEqual(self.verify(tokens[1]).status_code, 400)
+
+    def test_resend_email_link_can_win_before_original_arrives(self):
+        signup, tokens, _ = self.issued_links()
+        self.assertEqual(self.verify(tokens[1]).status_code, 200)
+        self.assert_verified(signup)
+        self.assertEqual(self.verify(tokens[0]).status_code, 400)
+
+    def test_resending_does_not_extend_original_link_expiry(self):
+        signup, tokens, issued_at = self.issued_links()
+        with patch("django.core.signing.time.time", return_value=issued_at + settings.STUDENT_EMAIL_VERIFICATION_TIMEOUT_SECONDS + 1):
+            self.assertEqual(self.verify(tokens[0]).status_code, 400)
+            signup.user.refresh_from_db()
+            signup.membership.refresh_from_db()
+            self.assertFalse(signup.user.email_verified)
+            self.assertFalse(signup.membership.email_verified)
+            self.assertEqual(self.verify(tokens[1]).status_code, 200)
+        self.assert_verified(signup)
+
+    def test_resend_link_also_expires_at_its_own_deadline(self):
+        _, tokens, issued_at = self.issued_links()
+        with patch("django.core.signing.time.time", return_value=issued_at + 120 + settings.STUDENT_EMAIL_VERIFICATION_TIMEOUT_SECONDS + 1):
+            for token in tokens:
+                self.assertEqual(self.verify(token).status_code, 400)
 
     def test_resend_delivery_failure_is_generic_and_registration_replay_is_unchanged(self):
         original = self.register()
@@ -349,3 +403,11 @@ class StudentSignupTests(TransactionTestCase):
         token = verification_token(signup)
         codes = self.run_parallel(lambda index, client: self.verify(token, client))
         self.assertEqual(sorted(codes), [200, 400])
+
+    def test_concurrent_original_and_resend_confirmation_succeeds_once(self):
+        signup, tokens, _ = self.issued_links()
+        codes = self.run_parallel(lambda index, client: self.verify(tokens[index], client))
+        self.assertEqual(sorted(codes), [200, 400])
+        self.assert_verified(signup)
+        for token in tokens:
+            self.assertEqual(self.verify(token).status_code, 400)
