@@ -141,6 +141,41 @@ class SessionSearchTests(TutoringFixture):
         self.assertIn("No available sessions", self.search("any course please").data["reply"])
         classifier.assert_not_called()
 
+    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    def test_broad_phrasing_normalization_and_accidental_slash(self, classifier):
+        for message in ("what are available tutoring sessions/",
+                        "What are available tutoring sessions?",
+                        "What tutoring sessions are available?",
+                        "Show me available tutoring sessions", "Find tutoring sessions",
+                        "  WHAT  are\tavailable\n tutoring sessions?! /  "):
+            with self.subTest(message=message):
+                response = self.search(message)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("TEST101", response.data["reply"])
+                self.assertIn("Tutor: Test Tutor", response.data["reply"])
+                self.assertIn("Starts:", response.data["reply"])
+        Booking.objects.create(student=self.other, session=self.row)
+        response = self.search("what are available tutoring sessions/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("No available sessions match your search.", response.data["reply"])
+        classifier.assert_not_called()
+
+    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    def test_broad_variations_preserve_course_date_and_booking_guidance(self, classifier):
+        self.assertIn("TEST101", self.search("Show me available tutoring sessions for TEST101/").data["reply"])
+        self.assertIn("No available sessions", self.search("Show me available tutoring sessions for OTHER999/").data["reply"])
+        date = (self.start + timedelta(days=2)).date().isoformat()
+        self.assertIn("No available sessions", self.search(f"What tutoring sessions are available {date}/").data["reply"])
+        date = self.start.date().isoformat()
+        self.assertIn("TEST101", self.search(f"Find tutoring sessions for TEST101 {date}/").data["reply"])
+        self.assertIn("TEST101", self.search(f"What tutoring sessions are available on {date}/").data["reply"])
+        self.assertIn("No available sessions", self.search(f"Find tutoring sessions on {date} for OTHER999/").data["reply"])
+        self.assertEqual(self.search("How do I book a tutoring session?").data["reply"], APPROVED_REPLIES["book_session"])
+        self.membership.email_verified = False
+        self.membership.save()
+        self.assertEqual(self.search("what are available tutoring sessions/").status_code, 403)
+        classifier.assert_not_called()
+
     @patch("assistant.views.classify_question")
     def test_python_second_course_tomorrow_in_student_timezone(self, classifier):
         first = Course.objects.create(code="PY101", title="Introduction to Programming with Python")

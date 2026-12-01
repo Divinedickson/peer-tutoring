@@ -78,9 +78,19 @@ class ChatView(APIView):
                     raise ValueError()
             except ValueError:
                 return Response({"reply": "Please choose a valid date today or later."})
-            message = message[:dated.start()].rstrip(" ,")
-        if re.fullmatch(r"(?:find tutoring sessions|any course(?:\s*,?\s*please)?|show me what[’']s available)[.!?]*", message, re.IGNORECASE):
-            return self.search_sessions(request)
+            prefix = re.sub(r"\bon\s*$", "", message[:dated.start()], flags=re.IGNORECASE)
+            message = prefix.rstrip(" ,") + " " + message[dated.end():].lstrip(" ,")
+        # Normalize only the local discovery matcher, leaving FAQ/model input
+        # intact. Full matching prevents a named course from becoming unfiltered.
+        broad_message = " ".join(message.casefold().split()).rstrip(" .!?,;:/\\…")
+        broad = re.fullmatch(
+            r"(?:find tutoring sessions|what are available tutoring sessions|"
+            r"what tutoring sessions are available|show me available tutoring sessions|"
+            r"any course(?:\s*,?\s*please)?|show me what[’']s available)"
+            r"(?: for (?P<course>.+))?", broad_message,
+        )
+        if broad:
+            return self.search_sessions(request, term=broad.group("course"))
         ordinal = re.fullmatch(r"(?:the\s+)?(first|second|third|fourth|fifth|\d+)(?:\s+one)?", message, re.IGNORECASE)
         if ordinal:
             words = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
