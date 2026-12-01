@@ -56,17 +56,111 @@ class ChatView(APIView):
         serializer = ChatSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         message = serializer.validated_data["message"]
-        self.context = serializer.validated_data.get("context", {})
+        self.message = message
+        self.context = dict(serializer.validated_data.get("context", {}))
         self.zone = ZoneInfo(self.context.get("timezone", "UTC"))
         self.day = self.context.get("date")
         self.awaiting_course_name = self.context.get("awaiting_course_name", False)
         self.unknown_course = self.context.get("unknown_course")
+        self.broad_search = self.context.get("broad_search", False)
         if self.day and self.day < timezone.now().astimezone(self.zone).date():
             self.day = None
+        self.time_from = self.context.get("time_from")
+        self.time_until = self.context.get("time_until")
+        if not self.day:
+            self.time_from = self.time_until = None
+        self.search_active = self.context.get("search_active", bool(
+            self.context.get("candidate_course_ids") or self.awaiting_course_name))
+        # Only unambiguous shortcuts precede the model. Natural language,
+        # including time preferences and dismissals, reaches it with context.
+        if re.fullmatch(r"(?:the\s+)?(?:first|second|third|fourth|fifth|\d+)(?:\s+one)?", message, re.IGNORECASE):
+            return self.local_response(request, message)
+        if message.casefold() in EXACT_QUESTIONS:
+            return self.local_response(request, message)
+        if re.fullmatch(r"[A-Za-z]{1,12}[- ]?\d{1,6}[A-Za-z]?", message):
+            self.clear_search()
+            return self.search_sessions(request, message)
+        if (re.fullmatch(r"[A-Z]{2,10}", message)
+                or re.fullmatch(r"find sessions for\s+[A-Z]{1,12}[- ]?\d{1,6}[A-Z]?", message, re.IGNORECASE)):
+            if self.awaiting_course_name and re.fullmatch(r"[A-Z]{2,10}", message):
+                return self.search_sessions(request, message, full_name=True)
+            self.clear_search()
+            return self.local_response(request, message)
+        ids = self.context.get("candidate_course_ids", [])
+        courses = self.active_courses().in_bulk(ids) if ids else {}
+        now = timezone.now().astimezone(self.zone)
+        context = {
+            "timezone": str(self.zone), "today": now.date().isoformat(), "now": now.isoformat(),
+            "date": self.day.isoformat() if self.day else None,
+            "time_from": self.time_from, "time_until": self.time_until,
+            "search_active": self.search_active,
+            "broad_search": self.broad_search,
+            "assistant_question": self.context.get("last_question"),
+            "awaiting_course_name": self.awaiting_course_name, "unknown_course": self.unknown_course,
+            "candidates": [{"code": courses[pk].code, "title": courses[pk].title} if pk in courses else None for pk in ids],
+        }
+        action = classify_question(message, context=context)
+        if action == "service_unavailable":
+            local = self.local_response(request, message)
+            return local if local is not None else self.reply(SERVICE_REPLY)
+        return self.execute_action(request, action)
+
+    def clear_search(self):
+        self.day = self.time_from = self.time_until = None
+        self.awaiting_course_name, self.unknown_course = False, None
+        self.search_active = False
+        self.broad_search = False
+        self.context["candidate_course_ids"] = []
+
+    def execute_action(self, request, decision):
+        action = decision["action"]
+        if action == "dismiss_search":
+            self.clear_search()
+            return self.reply("No problem!", ids=[])
+        if action == "rank_tutors":
+            self.clear_search()
+            return self.rank_tutors(request, decision["course_code"])
+        if action in ("start_search", "browse_sessions", "refine_search", "provide_course_name", "select_course"):
+            # A whole-name reply answers the pending question even if the model
+            # labels it a new search. Preserve its date and finish clarification.
+            standalone_answer = self.awaiting_course_name and decision["course_code"] and (
+                " ".join(self.message.split()).strip(".!?").casefold() == decision["course_code"].casefold())
+            full_name = (action == "provide_course_name" or standalone_answer
+                         or (action == "refine_search" and bool(self.unknown_course)))
+            if action in ("start_search", "browse_sessions") and not standalone_answer:
+                self.clear_search()
+            self.search_active = True
+            if decision["date"]:
+                day = datetime.strptime(decision["date"], "%Y-%m-%d").date()
+                if day != self.day:
+                    self.time_from = self.time_until = None
+                self.day = day
+            if decision["time_from"] is not None or decision["time_until"] is not None:
+                self.time_from, self.time_until = decision["time_from"], decision["time_until"]
+            ids = self.context.get("candidate_course_ids", [])
+            if action == "select_course":
+                return self.search_sessions(request, course_id=ids[decision["candidate_index"] - 1])
+            if decision["course_code"]:
+                return self.search_sessions(request, decision["course_code"], full_name=full_name)
+            if action == "refine_search" and ids:
+                if len(ids) == 1:
+                    return self.search_sessions(request, course_id=ids[0])
+                return self.reply("Which of the listed courses would you like to search with that time preference?")
+            return self.search_sessions(request, broad=action == "browse_sessions" or (action == "refine_search" and self.broad_search))
+        if action == "clarify_time":
+            return self.reply("Do you mean later today, or would you like to pause the search?")
+        if action == "clarify":
+            question = ("Which of the listed courses would you like to search?" if self.context.get("candidate_course_ids")
+                        else "What course or tutoring task would you like help with?")
+            return self.reply(question)
+        return self.reply(APPROVED_REPLIES.get(action, SERVICE_REPLY))
+
+    def local_response(self, request, message):
+        """Existing deterministic commands are an outage fallback, not the intent router."""
+        previous_day = self.day
         dismissal = re.fullmatch(r"(?:no[ ,.!]*)?(?:never\s*mind|forget it)(?:[ ,.!]*(?:thanks|thank you))?[.!]*", message, re.IGNORECASE)
         if dismissal:
-            self.day = None
-            self.awaiting_course_name, self.unknown_course = False, None
+            self.clear_search()
             return self.reply("No problem!", ids=[])
         message = re.sub(r"^(?:no[ ,]*)?never\s*mind\s*[,!.]\s*", "", message, flags=re.IGNORECASE)
         if self.unknown_course and re.fullmatch(r"that(?: is|'s) the full course name[.!]*", message, re.IGNORECASE):
@@ -94,6 +188,8 @@ class ChatView(APIView):
                 return Response({"reply": "Please choose a valid date today or later."})
             prefix = re.sub(r"\bon\s*$", "", message[:dated.start()], flags=re.IGNORECASE)
             message = prefix.rstrip(" ,") + " " + message[dated.end():].lstrip(" ,")
+        if self.day != previous_day:
+            self.time_from = self.time_until = None
         # Normalize only the local discovery matcher, leaving FAQ/model input
         # intact. Full matching prevents a named course from becoming unfiltered.
         broad_message = " ".join(message.casefold().split()).rstrip(" .!?,;:/\\…")
@@ -104,7 +200,7 @@ class ChatView(APIView):
             r"(?: for (?P<course>.+))?", broad_message,
         )
         if broad:
-            return self.search_sessions(request, term=broad.group("course"))
+            return self.search_sessions(request, term=broad.group("course"), broad=not broad.group("course"))
         ordinal = re.fullmatch(r"(?:the\s+)?(first|second|third|fourth|fifth|\d+)(?:\s+one)?", message, re.IGNORECASE)
         if ordinal:
             words = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
@@ -121,7 +217,7 @@ class ChatView(APIView):
                 return self.search_sessions(request, course_id=ids[0])
             if ids:
                 return self.reply("Which of the listed courses would you like on that date?")
-            return self.search_sessions(request)
+            return self.search_sessions(request, broad=self.broad_search)
         rating = re.fullmatch(r"(?:who is|who's) the (?:highest|best)[ -]rated (.+?) tutor[?! .]*", message, re.IGNORECASE)
         if rating:
             return self.rank_tutors(request, rating[1].strip())
@@ -149,47 +245,45 @@ class ChatView(APIView):
                 and re.fullmatch(r"[\w +&'-]+", message)
                 and not re.match(r"(?:who|what|how|can|could|find|show|help)\b", message, re.IGNORECASE)):
             return self.search_sessions(request, message, full_name=True)
-        if choice is None:
-            ids = self.context.get("candidate_course_ids", [])
-            courses = self.active_courses().in_bulk(ids) if ids else {}
-            context = {"timezone": str(self.zone), "today": timezone.now().astimezone(self.zone).date().isoformat(),
-                "date": self.day.isoformat() if self.day else None,
-                "candidates": [{"code": courses[pk].code, "title": courses[pk].title} if pk in courses else None for pk in ids]}
-            choice = classify_question(message, context=context)
-        if isinstance(choice, dict) and choice.get("choice") == "rank_tutors":
-            return self.rank_tutors(request, choice.get("course_code"))
-        if isinstance(choice, dict) and choice.get("choice") == "search_sessions":
-            if choice.get("date"):
-                self.day = datetime.strptime(choice["date"], "%Y-%m-%d").date()
-            if choice.get("candidate_index") is not None:
-                return self.search_sessions(request, course_id=self.context["candidate_course_ids"][choice["candidate_index"] - 1])
-            return self.search_sessions(request, choice["course_code"])
-        if choice == "clarify":
-            return self.reply("Which of the listed courses would you like to search?" if self.context.get("candidate_course_ids")
-                else "Would you like to find a session, learn how to book, or apply to become a tutor?")
-        reply = APPROVED_REPLIES.get(choice, SERVICE_REPLY)
-        return self.reply(reply)
+        if choice:
+            return self.reply(APPROVED_REPLIES[choice])
+        return None
 
     def reply(self, text, ids=None):
         data = {"reply": text}
         if "context" in self.request.data or ids is not None:
             data["context"] = {"candidate_course_ids": self.context.get("candidate_course_ids", []) if ids is None else ids,
-                               "timezone": str(self.zone)}
+                               "timezone": str(self.zone), "search_active": self.search_active}
+            if "?" in text:
+                data["context"]["last_question"] = text.split("?", 1)[0][:399] + "?"
+            if self.time_from:
+                data["context"]["time_from"] = self.time_from
+            if self.time_until:
+                data["context"]["time_until"] = self.time_until
             if self.day:
                 data["context"]["date"] = self.day.isoformat()
             if self.awaiting_course_name:
                 data["context"]["awaiting_course_name"] = True
             if self.unknown_course:
                 data["context"]["unknown_course"] = self.unknown_course
+            if self.broad_search:
+                data["context"]["broad_search"] = True
         return Response(data)
 
     def active_courses(self):
         return Course.objects.filter(is_active=True).filter(Q(university__isnull=True) | Q(university__is_active=True))
 
-    def search_sessions(self, request, term=None, course_id=None, full_name=False):
+    def search_sessions(self, request, term=None, course_id=None, full_name=False, broad=False):
         if not UniversityEligible().has_permission(request, self):
             return Response({"reply": UniversityEligible.message}, status=403,
                             headers={"Cache-Control": "no-store"})
+        self.search_active = True
+        # Missing extraction is not permission to search across subjects.
+        # Only the explicit browse action/local broad command may omit a filter.
+        if not term and course_id is None and not broad:
+            self.broad_search = False
+            return self.reply("Which course are you looking for? Enter a course name or code.", ids=[])
+        self.broad_search = bool(broad and not term and course_id is None)
         courses = self.active_courses()
         # A resolved/new request replaces prior clarification, not just its IDs.
         self.awaiting_course_name, self.unknown_course = False, None
@@ -205,7 +299,8 @@ class ChatView(APIView):
             if len(matches) > 10:
                 return self.reply("Several courses match. Please narrow your search by course name or code.", ids=[])
             if len(matches) > 1:
-                return self.reply("Which course would you like?\n\n" + "\n".join(
+                date_note = f"Searching on {self.day.isoformat()} ({self.zone}).\n\n" if self.day else ""
+                return self.reply(date_note + "Which course would you like?\n\n" + "\n".join(
                     f"{index}. {course.code} - {course.title}" for index, course in enumerate(matches, 1)),
                     ids=[course.pk for course in matches])
             if matches:
@@ -214,9 +309,10 @@ class ChatView(APIView):
             else:
                 self.unknown_course = term[:100]
                 self.awaiting_course_name = not full_name
-                next_step = ("You can browse Courses for the subjects currently supported." if full_name
-                             else "What is the full course name?")
-                return self.reply(f"I couldn't find {term} in the course catalog. {next_step}", ids=[])
+                if full_name:
+                    self.search_active = False
+                    return self.reply(f"I couldn’t find {term} in the course catalog. You can browse Courses for supported subjects.", ids=[])
+                return self.reply(f"I couldn't find {term} in the course catalog. What is the full course name?", ids=[])
         sessions = sessions_for_viewer(request.user).filter(
             Q(session_type="group", confirmed_seats__lt=4)
             | Q(session_type="one_on_one", confirmed_seats__lt=1)
@@ -226,21 +322,26 @@ class ChatView(APIView):
         elif term:
             sessions = sessions.none()
         if self.day:
-            start = datetime.combine(self.day, time.min, self.zone)
-            end = datetime.combine(self.day + timedelta(days=1), time.min, self.zone)
+            start = datetime.combine(self.day, time.fromisoformat(self.time_from) if self.time_from else time.min, self.zone)
+            end = (datetime.combine(self.day, time.fromisoformat(self.time_until), self.zone) if self.time_until
+                   else datetime.combine(self.day + timedelta(days=1), time.min, self.zone))
             sessions = sessions.filter(start_at__gte=start, start_at__lt=end)
         sessions = sessions.order_by("start_at", "pk")[:3]
-        lines = [
+        lines = self.session_result_lines(sessions)
+        date_note = f" on {self.day.isoformat()} ({self.zone})" if self.day else ""
+        scope = f" for {selected_course.code} - {selected_course.title}" if selected_course else ""
+        empty = f"No available sessions{scope}{date_note} match your search. "
+        reply = "\n\n".join(lines) if lines else empty + "Try a different course or date."
+        ids = ([course_id] if course_id is not None else []) if "context" in request.data else None
+        return self.reply(reply + "\n\nOpen Find a Tutor to book. Availability may change. Narrow your search by course name or code.", ids=ids)
+
+    def session_result_lines(self, sessions):
+        return [
             f"{row.course.code} - {row.course.title}\n"
             f"Tutor: {row.tutor.get_full_name().strip() or 'Tutor'}\n"
             f"Starts: {row.start_at.astimezone(self.zone).strftime('%Y-%m-%d %H:%M %Z')} ({self.zone})"
             for row in sessions
         ]
-        empty = (f"No available sessions for {selected_course.code} - {selected_course.title} match your search. "
-                 if selected_course else "No available sessions match your search. ")
-        reply = "\n\n".join(lines) if lines else empty + "Try a different course or date."
-        ids = ([course_id] if course_id is not None else []) if "context" in request.data else None
-        return self.reply(reply + "\n\nOpen Find a Tutor to book. Availability may change. Narrow your search by course name or code.", ids=ids)
 
     def rank_tutors(self, request, term):
         if not UniversityEligible().has_permission(request, self):
