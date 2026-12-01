@@ -37,6 +37,11 @@ export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), au
         if (!context) return data.reply
         const ids = data.context?.candidate_course_ids
         if (ids !== undefined && (!Array.isArray(ids) || ids.length > 10 || ids.some((id) => !Number.isSafeInteger(id) || id <= 0))) throw new Error('Invalid search context.')
+        const sessionIds = data.context?.displayed_session_ids
+        if (sessionIds !== undefined && (!Array.isArray(sessionIds) || sessionIds.length > 3 ||
+          sessionIds.some((id) => !Number.isSafeInteger(id) || id <= 0) || new Set(sessionIds).size !== sessionIds.length)) throw new Error('Invalid session references.')
+        const awaitingSession = data.context?.awaiting_session_reference
+        if (awaitingSession !== undefined && typeof awaitingSession !== 'boolean') throw new Error('Invalid session clarification.')
         const date = data.context?.date
         if (date !== undefined && (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))) throw new Error('Invalid search date.')
         const awaiting = data.context?.awaiting_course_name
@@ -63,7 +68,8 @@ export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), au
           if (typeof data.context.broad_search !== 'boolean') throw new Error('Invalid search scope.')
           search.broad_search = data.context.broad_search
         }
-        return { reply: data.reply, context: { candidate_course_ids: ids || [], timezone: context.timezone, ...(date ? { date } : {}),
+        return { reply: data.reply, context: { candidate_course_ids: ids || [], displayed_session_ids: sessionIds || [],
+          ...(awaitingSession ? { awaiting_session_reference: true } : {}), timezone: context.timezone, ...(date ? { date } : {}),
           ...(awaiting ? { awaiting_course_name: true } : {}), ...(unknown ? { unknown_course: unknown } : {}), ...search } }
       } catch (error) {
         if (error instanceof AssistantRequestError) throw error

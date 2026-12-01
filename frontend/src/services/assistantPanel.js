@@ -2,7 +2,7 @@ import { assistantApi } from './assistantApi.js'
 
 export function createAssistantPanel(api = assistantApi) {
   const initial = () => ({ question: '', messages: [], error: '', pending: false, failed: null,
-    context: { candidate_course_ids: [], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } })
+    context: { candidate_course_ids: [], displayed_session_ids: [], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } })
   let state = initial(), active = false, controller, sequence = 0
   const listeners = new Set()
   function update(patch) {

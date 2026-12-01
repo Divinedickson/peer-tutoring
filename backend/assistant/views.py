@@ -58,6 +58,8 @@ class ChatView(APIView):
         message = serializer.validated_data["message"]
         self.message = message
         self.context = dict(serializer.validated_data.get("context", {}))
+        self.displayed_session_ids = self.context.get("displayed_session_ids", [])
+        self.awaiting_session_reference = self.context.get("awaiting_session_reference", False)
         self.zone = ZoneInfo(self.context.get("timezone", "UTC"))
         self.day = self.context.get("date")
         self.awaiting_course_name = self.context.get("awaiting_course_name", False)
@@ -88,6 +90,9 @@ class ChatView(APIView):
             return self.local_response(request, message)
         ids = self.context.get("candidate_course_ids", [])
         courses = self.active_courses().in_bulk(ids) if ids else {}
+        # Client-held IDs are references, never permission to reveal a record.
+        sessions = (self.bookable_sessions(request.user).in_bulk(self.displayed_session_ids)
+                    if self.displayed_session_ids and UniversityEligible().has_permission(request, self) else {})
         now = timezone.now().astimezone(self.zone)
         context = {
             "timezone": str(self.zone), "today": now.date().isoformat(), "now": now.isoformat(),
@@ -98,6 +103,10 @@ class ChatView(APIView):
             "assistant_question": self.context.get("last_question"),
             "awaiting_course_name": self.awaiting_course_name, "unknown_course": self.unknown_course,
             "candidates": [{"code": courses[pk].code, "title": courses[pk].title} if pk in courses else None for pk in ids],
+            "displayed_sessions": [{"course_code": sessions[pk].course.code, "course_title": sessions[pk].course.title,
+                                    "start_at": sessions[pk].start_at.astimezone(self.zone).isoformat()}
+                                   if pk in sessions else None for pk in self.displayed_session_ids],
+            "awaiting_session_reference": self.awaiting_session_reference,
         }
         action = classify_question(message, context=context)
         if action == "service_unavailable":
@@ -111,9 +120,16 @@ class ChatView(APIView):
         self.search_active = False
         self.broad_search = False
         self.context["candidate_course_ids"] = []
+        self.clear_results()
+
+    def clear_results(self):
+        self.displayed_session_ids = []
+        self.awaiting_session_reference = False
 
     def execute_action(self, request, decision):
         action = decision["action"]
+        if action == "session_time":
+            return self.session_time(request, decision["session_index"], decision["date"])
         if action == "dismiss_search":
             self.clear_search()
             return self.reply("No problem!", ids=[])
@@ -121,6 +137,7 @@ class ChatView(APIView):
             self.clear_search()
             return self.rank_tutors(request, decision["course_code"])
         if action in ("start_search", "browse_sessions", "refine_search", "provide_course_name", "select_course"):
+            self.clear_results()
             # A whole-name reply answers the pending question even if the model
             # labels it a new search. Preserve its date and finish clarification.
             standalone_answer = self.awaiting_course_name and decision["course_code"] and (
@@ -206,6 +223,8 @@ class ChatView(APIView):
             words = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
             index = words.get(ordinal[1].lower()) or int(ordinal[1])
             ids = self.context.get("candidate_course_ids", [])
+            if self.awaiting_session_reference or (self.displayed_session_ids and len(ids) <= 1):
+                return self.session_time(request, index)
             if not ids:
                 return self.reply("Which course are you looking for? Enter a course name or code.")
             if not 1 <= index <= len(ids):
@@ -253,7 +272,10 @@ class ChatView(APIView):
         data = {"reply": text}
         if "context" in self.request.data or ids is not None:
             data["context"] = {"candidate_course_ids": self.context.get("candidate_course_ids", []) if ids is None else ids,
+                               "displayed_session_ids": self.displayed_session_ids,
                                "timezone": str(self.zone), "search_active": self.search_active}
+            if self.awaiting_session_reference:
+                data["context"]["awaiting_session_reference"] = True
             if "?" in text:
                 data["context"]["last_question"] = text.split("?", 1)[0][:399] + "?"
             if self.time_from:
@@ -273,7 +295,40 @@ class ChatView(APIView):
     def active_courses(self):
         return Course.objects.filter(is_active=True).filter(Q(university__isnull=True) | Q(university__is_active=True))
 
+    def bookable_sessions(self, user):
+        return sessions_for_viewer(user).filter(
+            Q(session_type="group", confirmed_seats__lt=4)
+            | Q(session_type="one_on_one", confirmed_seats__lt=1)
+        )
+
+    def session_time(self, request, index=None, questioned_date=None):
+        if not UniversityEligible().has_permission(request, self):
+            return Response({"reply": UniversityEligible.message}, status=403)
+        ids = self.displayed_session_ids
+        if not ids:
+            self.awaiting_session_reference = False
+            return self.reply("I don't have a displayed session to refer to. Ask me to find sessions, or open Find a Tutor.")
+        if index is None and len(ids) == 1:
+            index = 1
+        if index is None or not 1 <= index <= len(ids):
+            self.awaiting_session_reference = True
+            return self.reply("Which session do you mean? Reply with its number from the last results.")
+        self.awaiting_session_reference = False
+        # Recheck current visibility/eligibility/capacity. Never trust dates,
+        # course IDs, or personal data supplied in the drawer's context.
+        session = self.bookable_sessions(request.user).filter(pk=ids[index - 1]).first()
+        if session is None:
+            return self.reply("That session is no longer available to browse. Search again or check My Bookings if you've booked it.")
+        start = session.start_at.astimezone(self.zone)
+        today = timezone.now().astimezone(self.zone).date()
+        relative = {0: "today, ", 1: "tomorrow, ", -1: "yesterday, "}.get((start.date() - today).days, "")
+        clock = start.strftime("%I:%M").lstrip("0") + (" a.m." if start.hour < 12 else " p.m.")
+        answer = ("Yes. " if questioned_date == start.date().isoformat() else "No. ") if questioned_date else ""
+        return self.reply(answer + f"{session.course.code} - {session.course.title} starts {relative}"
+                          f"{start.strftime('%B')} {start.day}, {start.year}, at {clock} {start.strftime('%Z')} ({self.zone}).")
+
     def search_sessions(self, request, term=None, course_id=None, full_name=False, broad=False):
+        self.clear_results()
         if not UniversityEligible().has_permission(request, self):
             return Response({"reply": UniversityEligible.message}, status=403,
                             headers={"Cache-Control": "no-store"})
@@ -313,10 +368,7 @@ class ChatView(APIView):
                     self.search_active = False
                     return self.reply(f"I couldn’t find {term} in the course catalog. You can browse Courses for supported subjects.", ids=[])
                 return self.reply(f"I couldn't find {term} in the course catalog. What is the full course name?", ids=[])
-        sessions = sessions_for_viewer(request.user).filter(
-            Q(session_type="group", confirmed_seats__lt=4)
-            | Q(session_type="one_on_one", confirmed_seats__lt=1)
-        )
+        sessions = self.bookable_sessions(request.user)
         if course_id is not None:
             sessions = sessions.filter(course_id=course_id)
         elif term:
@@ -328,6 +380,7 @@ class ChatView(APIView):
             sessions = sessions.filter(start_at__gte=start, start_at__lt=end)
         sessions = sessions.order_by("start_at", "pk")[:3]
         lines = self.session_result_lines(sessions)
+        self.displayed_session_ids = [row.pk for row in sessions]
         date_note = f" on {self.day.isoformat()} ({self.zone})" if self.day else ""
         scope = f" for {selected_course.code} - {selected_course.title}" if selected_course else ""
         empty = f"No available sessions{scope}{date_note} match your search. "
@@ -337,13 +390,14 @@ class ChatView(APIView):
 
     def session_result_lines(self, sessions):
         return [
-            f"{row.course.code} - {row.course.title}\n"
+            f"{index}. {row.course.code} - {row.course.title}\n"
             f"Tutor: {row.tutor.get_full_name().strip() or 'Tutor'}\n"
             f"Starts: {row.start_at.astimezone(self.zone).strftime('%Y-%m-%d %H:%M %Z')} ({self.zone})"
-            for row in sessions
+            for index, row in enumerate(sessions, 1)
         ]
 
     def rank_tutors(self, request, term):
+        self.clear_results()
         if not UniversityEligible().has_permission(request, self):
             return Response({"reply": UniversityEligible.message}, status=403)
         self.awaiting_course_name, self.unknown_course = False, None

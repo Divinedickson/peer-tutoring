@@ -102,7 +102,7 @@ test('drawer carries only ordered course candidates and timezone across a select
   assert.deepEqual(panel.getSnapshot().context.candidate_course_ids, [11, 22])
   panel.setQuestion('the second one, tomorrow'); await panel.send()
   assert.deepEqual(bodies[1], { message: 'the second one, tomorrow', context: {
-    candidate_course_ids: [11, 22], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } })
+    candidate_course_ids: [11, 22], displayed_session_ids: [], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } })
   assert.equal(panel.getSnapshot().messages[3].text, 'Python structures tomorrow')
   panel.stop(); panel.start()
   assert.deepEqual(panel.getSnapshot().context.candidate_course_ids, [])
@@ -216,4 +216,61 @@ test('explicit broad-search scope persists for refinement and disappears on a na
   assert.equal(bodies[2].context.broad_search, undefined)
   assert.deepEqual(bodies[2].context.candidate_course_ids, [9])
   panel.stop()
+})
+
+test('displayed session IDs survive follow-ups separately from courses and are replaced or cleared', async () => {
+  const bodies = []
+  const responses = [
+    { reply: '1. CS101 tomorrow\n2. CS101 Friday', context: { candidate_course_ids: [7], displayed_session_ids: [81, 82] } },
+    { reply: 'Which session do you mean?', context: { candidate_course_ids: [7], displayed_session_ids: [81, 82], awaiting_session_reference: true } },
+    { reply: 'CS101 starts Friday.', context: { candidate_course_ids: [7], displayed_session_ids: [81, 82] } },
+    { reply: '1. Chemistry today', context: { candidate_course_ids: [], displayed_session_ids: [91], date: '2026-12-01', broad_search: true } },
+    { reply: 'No problem!', context: { candidate_course_ids: [], displayed_session_ids: [], search_active: false } },
+  ]
+  const panel = createAssistantPanel(createAssistantApi({ fetchImpl: async (_url, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response(JSON.stringify(responses.shift()))
+  } }))
+  panel.start()
+  for (const question of ['Find sessions for CS101', 'When does that start?', '2', 'Any available sessions for today?', "I'll look another time"]) {
+    panel.setQuestion(question); await panel.send()
+  }
+  assert.deepEqual(bodies[1].context.candidate_course_ids, [7])
+  assert.deepEqual(bodies[1].context.displayed_session_ids, [81, 82])
+  assert.equal(bodies[2].context.awaiting_session_reference, true)
+  assert.equal(bodies[3].context.awaiting_session_reference, undefined)
+  assert.deepEqual(bodies[4].context.displayed_session_ids, [91])
+  assert.deepEqual(panel.getSnapshot().context.displayed_session_ids, [])
+  assert.equal(panel.getSnapshot().context.awaiting_session_reference, undefined)
+  assert.equal(Object.hasOwn(bodies[1], 'messages'), false)
+  assert.equal(Object.hasOwn(bodies[1].context, 'start_at'), false)
+  panel.stop()
+})
+
+test('account reset clears displayed results and ignores a late result list', async () => {
+  let finish
+  const panel = createAssistantPanel({ ask: async () => new Promise((resolve) => { finish = resolve }) })
+  panel.start(); panel.setQuestion('Find sessions'); const request = panel.send()
+  panel.stop(); panel.start()
+  finish({ reply: 'Old account results', context: { candidate_course_ids: [7], displayed_session_ids: [81], awaiting_session_reference: true } })
+  await request
+  assert.deepEqual(panel.getSnapshot().context.displayed_session_ids, [])
+  assert.equal(panel.getSnapshot().context.awaiting_session_reference, undefined)
+  assert.deepEqual(panel.getSnapshot().messages, [])
+  panel.setQuestion('Find sessions'); const next = panel.send()
+  finish({ reply: 'New results', context: { candidate_course_ids: [8], displayed_session_ids: [92] } })
+  await next
+  assert.deepEqual(panel.getSnapshot().context.displayed_session_ids, [92])
+  panel.stop()
+  assert.deepEqual(panel.getSnapshot().context.displayed_session_ids, [])
+})
+
+test('invalid result references and clarification flags are rejected', async () => {
+  for (const context of [
+    ...[[true], ['1'], [0], [1, 1], [1, 2, 3, 4], 1].map((ids) => ({ displayed_session_ids: ids })),
+    { awaiting_session_reference: 'yes' },
+  ]) {
+    const api = createAssistantApi({ fetchImpl: async () => new Response(JSON.stringify({ reply: 'Question', context })) })
+    await assert.rejects(api.ask('Is it today?', undefined, { timezone: 'America/New_York' }), /Could not get a reply/)
+  }
 })

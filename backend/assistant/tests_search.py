@@ -13,7 +13,7 @@ from datetime import datetime, timezone as utc_timezone
 
 
 def model_action(action="start_search", course_code=None, **fields):
-    return {"action": action, "course_code": course_code, "candidate_index": None,
+    return {"action": action, "course_code": course_code, "candidate_index": None, "session_index": None,
             "date": None, "time_from": None, "time_until": None, **fields}
 
 

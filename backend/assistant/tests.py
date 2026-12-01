@@ -92,7 +92,7 @@ class ModelMatchingTests(SimpleTestCase):
 
     def provider_response(self, choice):
         if isinstance(choice, dict):
-            choice = {"course_code": None, "candidate_index": None, "date": None, "time_from": None, "time_until": None, **choice}
+            choice = {"course_code": None, "candidate_index": None, "session_index": None, "date": None, "time_from": None, "time_until": None, **choice}
         return io.BytesIO(json.dumps({
             "status": "completed",
             "output": [{"type": "message", "content": [
@@ -189,7 +189,7 @@ class GroqMatchingTests(SimpleTestCase):
         ):
             with self.subTest(choice=choice):
                 transport.return_value = io.BytesIO(json.dumps({"choices": [{
-                    "finish_reason": "stop", "message": {"content": json.dumps({"action": choice, "course_code": None, "candidate_index": None, "date": None, "time_from": None, "time_until": None})},
+                    "finish_reason": "stop", "message": {"content": json.dumps({"action": choice, "course_code": None, "candidate_index": None, "session_index": None, "date": None, "time_from": None, "time_until": None})},
                 }]}).encode())
                 response = authenticated_client().post(reverse("assistant:chat"), {"message": message}, format="json")
                 self.assertEqual(response.status_code, 200)
@@ -201,7 +201,7 @@ class GroqMatchingTests(SimpleTestCase):
     @patch("assistant.classifier.urlopen")
     def test_groq_contract_and_approved_reply(self, transport):
         transport.return_value = io.BytesIO(json.dumps({"choices": [{
-            "finish_reason": "stop", "message": {"content": '{"action":"become_tutor","course_code":null,"candidate_index":null,"date":null,"time_from":null,"time_until":null}'},
+            "finish_reason": "stop", "message": {"content": '{"action":"become_tutor","course_code":null,"candidate_index":null,"session_index":null,"date":null,"time_from":null,"time_until":null}'},
         }]}).encode())
         response = authenticated_client().post(reverse("assistant:chat"),
                                     {"message": "How can I sign up to tutor?"}, format="json")
@@ -234,9 +234,9 @@ class GroqMatchingTests(SimpleTestCase):
                 self.assertNotIn("private question", str(captured.output))
         transport.side_effect = None
         for body, category in (
-            ({"choices": [{"finish_reason": "stop", "message": {"content": '{"action":"off_topic","course_code":null,"candidate_index":null,"date":null,"time_from":null,"time_until":null}'}}]}, "off_topic"),
-            ({"choices": [{"finish_reason": "stop", "message": {"content": '{"action":"unknown","course_code":null,"candidate_index":null,"date":null,"time_from":null,"time_until":null}'}}]}, "invalid_response"),
-            ({"choices": [{"finish_reason": "length", "message": {"content": '{"action":"become_tutor","course_code":null,"candidate_index":null,"date":null,"time_from":null,"time_until":null}'}}]}, "invalid_response"),
+            ({"choices": [{"finish_reason": "stop", "message": {"content": '{"action":"off_topic","course_code":null,"candidate_index":null,"session_index":null,"date":null,"time_from":null,"time_until":null}'}}]}, "off_topic"),
+            ({"choices": [{"finish_reason": "stop", "message": {"content": '{"action":"unknown","course_code":null,"candidate_index":null,"session_index":null,"date":null,"time_from":null,"time_until":null}'}}]}, "invalid_response"),
+            ({"choices": [{"finish_reason": "length", "message": {"content": '{"action":"become_tutor","course_code":null,"candidate_index":null,"session_index":null,"date":null,"time_from":null,"time_until":null}'}}]}, "invalid_response"),
             ({"choices": []}, "invalid_response"),
             ({"output": []}, "invalid_response"),
         ):
@@ -279,7 +279,7 @@ class ConversationalReplyTests(SimpleTestCase):
             ("Write me a recipe for soup", "off_topic"),
         ):
             provider.return_value = io.BytesIO(json.dumps({"choices": [{
-                "finish_reason": "stop", "message": {"content": json.dumps({"action": choice, "course_code": None, "candidate_index": None, "date": None, "time_from": None, "time_until": None})},
+                "finish_reason": "stop", "message": {"content": json.dumps({"action": choice, "course_code": None, "candidate_index": None, "session_index": None, "date": None, "time_from": None, "time_until": None})},
             }]}).encode())
             self.assertEqual(self.ask(message), APPROVED_REPLIES[choice])
         self.assertNotEqual(APPROVED_REPLIES["unsupported_app"], APPROVED_REPLIES["off_topic"])

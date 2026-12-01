@@ -11,6 +11,8 @@ class CourseIdField(serializers.IntegerField):
 
 class SearchContextSerializer(serializers.Serializer):
     candidate_course_ids = serializers.ListField(child=CourseIdField(min_value=1, max_value=9223372036854775807), max_length=10, default=list)
+    displayed_session_ids = serializers.ListField(child=CourseIdField(min_value=1, max_value=9223372036854775807), max_length=3, default=list)
+    awaiting_session_reference = serializers.BooleanField(default=False)
     timezone = serializers.CharField(max_length=100, default="UTC")
     date = serializers.DateField(required=False, allow_null=True)
     awaiting_course_name = serializers.BooleanField(default=False)
@@ -44,6 +46,11 @@ class SearchContextSerializer(serializers.Serializer):
     def validate_candidate_course_ids(self, value):
         if len(value) != len(set(value)):
             raise serializers.ValidationError("Course selections must be unique.")
+        return value
+
+    def validate_displayed_session_ids(self, value):
+        if len(value) != len(set(value)):
+            raise serializers.ValidationError("Session references must be unique.")
         return value
 
 
