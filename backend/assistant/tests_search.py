@@ -336,3 +336,112 @@ class SessionSearchTests(TutoringFixture):
             guidance = self.api.post("/api/assistant/chat/", {"message": "Can I be a tutor?", "context": context}, format="json")
             self.assertEqual(guidance.data["reply"], APPROVED_REPLIES["become_tutor"])
         classifier.assert_not_called()
+
+    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    def test_full_course_name_exchange_and_dismissals(self, classifier):
+        def ask(message, context):
+            return self.api.post("/api/assistant/chat/", {"message": message, "context": context}, format="json").data
+        data = ask("CRK", {"timezone": "UTC"})
+        self.assertTrue(data["context"]["awaiting_course_name"])
+        data = ask("Christian Religious Knowledge", data["context"])
+        self.assertIn("Christian Religious Knowledge", data["reply"])
+        self.assertNotIn("What is the full", data["reply"])
+        data = ask("that is the full course name", data["context"])
+        self.assertIn("Christian Religious Knowledge", data["reply"])
+        self.assertNotIn("?", data["reply"])
+        pending = ask("CRK", {})
+        data = ask("no never mind thanks", pending["context"])
+        self.assertEqual(data["reply"], "No problem!")
+        self.assertEqual(data["context"]["candidate_course_ids"], [])
+        self.assertNotIn("unknown_course", data["context"])
+        self.assertNotIn("awaiting_course_name", data["context"])
+        for subject in ("Python", "Biology"):
+            first = Course.objects.create(code=subject[:2] + "101", title=subject + " I")
+            second = Course.objects.create(code=subject[:2] + "201", title=subject + " II")
+            choices = ask("never mind, find me a " + subject + " tutor", pending["context"])
+            self.assertEqual(choices["context"]["candidate_course_ids"], [first.pk, second.pk])
+            for ordinal, course in (("1", first), ("the second one", second)):
+                selected = ask(ordinal, choices["context"])
+                self.assertIn(course.title, selected["reply"])
+                self.assertEqual(selected["context"]["candidate_course_ids"], [course.pk])
+            cleared = ask("no never mind thanks", choices["context"])
+            self.assertEqual(cleared["context"]["candidate_course_ids"], [])
+        self.assertEqual(self.search("Can I be a tutor?").data["reply"], APPROVED_REPLIES["become_tutor"])
+        classifier.assert_not_called()
+
+    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    def test_rating_lookup_uses_subject_history_not_availability(self, classifier):
+        self.course.title = "Biology I"
+        self.course.save()
+        self.row.start_at = timezone.now() - timedelta(hours=2)
+        self.row.end_at = timezone.now() - timedelta(hours=1)
+        self.row.save()
+        booking = Booking.objects.create(student=self.other, session=self.row, rating=4,
+            student_attendance_confirmed_at=timezone.now(), tutor_attendance_confirmed_at=timezone.now())
+        question = "who is the highest rated biology tutor?"
+        reply = self.search(question).data["reply"]
+        self.assertIn("Test Tutor: 4.00/5 (1 ratings)", reply)
+        self.assertIn("Biology I", reply)
+        self.assertIn("not a ranking of current availability", reply)
+        self.assertNotIn(self.other.email, reply)
+        self.assertNotIn(self.row.meeting_url, reply)
+        # A rating for another subject must not inflate the Biology average.
+        other = Course.objects.create(code="PY999", title="Python")
+        session = TutoringSession.objects.create(tutor=self.user, course=other, topic="Python",
+            start_at=self.row.start_at, end_at=self.row.end_at, meeting_url=self.row.meeting_url)
+        Booking.objects.create(student=self.other, session=session, rating=5,
+            student_attendance_confirmed_at=timezone.now(), tutor_attendance_confirmed_at=timezone.now())
+        self.assertIn("4.00/5", self.search(question).data["reply"])
+        booking.rating = None
+        booking.save()
+        self.assertIn("aren't enough recorded ratings", self.search(question).data["reply"])
+        booking.rating = 4
+        booking.save()
+        from tutoring.models import TutorCourseApproval
+        TutorCourseApproval.objects.filter(user=self.user, course=self.course).update(status="rejected")
+        self.assertIn("aren't enough recorded ratings", self.search(question).data["reply"])
+        classifier.assert_not_called()
+
+    @override_settings(ASSISTANT_PROVIDER="groq", GROQ_API_KEY="test-placeholder", ASSISTANT_MODEL="openai/gpt-oss-20b")
+    @patch("assistant.classifier.urlopen")
+    def test_model_rating_intent_uses_live_catalog(self, transport):
+        transport.return_value = io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
+            "message": {"content": json.dumps({"choice": "rank_tutors", "course_code": "Biology",
+                "candidate_index": None, "date": None})}}]}).encode())
+        Course.objects.create(code="BIO101", title="Biology")
+        reply = self.search("Which Biology tutor has the best reviews?").data["reply"]
+        self.assertIn("aren't enough recorded ratings", reply)
+        self.assertIn("BIO101", reply)
+
+    def test_ranking_compares_tutors_and_reports_ties_without_private_data(self):
+        from universities.models import UniversityMembership
+        self.course.title = "Biology"
+        self.course.save()
+        self.other.first_name = "Other"
+        self.other.last_name = "Tutor"
+        self.other.save()
+        UniversityMembership.objects.create(user=self.other, university=self.university,
+            university_email="other@students.example.edu", email_verified=True,
+            current_student_confirmed=True, age_18_or_older_confirmed=True)
+        self.application(user=self.other, status="approved")
+        self.row.start_at = timezone.now() - timedelta(hours=2)
+        self.row.end_at = timezone.now() - timedelta(hours=1)
+        self.row.save()
+        a = Booking.objects.create(student=self.other, session=self.row, rating=4,
+            student_attendance_confirmed_at=timezone.now(), tutor_attendance_confirmed_at=timezone.now())
+        other_session = TutoringSession.objects.create(tutor=self.other, course=self.course, topic="Biology",
+            start_at=self.row.start_at, end_at=self.row.end_at, meeting_url=self.row.meeting_url)
+        Booking.objects.create(student=self.user, session=other_session, rating=5,
+            student_attendance_confirmed_at=timezone.now(), tutor_attendance_confirmed_at=timezone.now())
+        question = "who is the highest rated biology tutor?"
+        reply = self.search(question).data["reply"]
+        self.assertIn("Other Tutor: 5.00", reply)
+        self.assertNotIn("Test Tutor:", reply)
+        a.rating = 5
+        a.save()
+        self.assertIn("tied across 2 tutors", self.search(question).data["reply"])
+        self.other.is_active = False
+        self.other.save()
+        reply = self.search(question).data["reply"]
+        self.assertIn("Test Tutor: 5.00", reply)
+        self.assertNotIn("Other Tutor:", reply)

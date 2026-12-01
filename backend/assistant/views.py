@@ -4,9 +4,10 @@ from zoneinfo import ZoneInfo
 from django.utils import timezone
 from tutoring.models import Course
 
-from django.db.models import Q
+from django.db.models import Avg, Count, Q
 from accounts.authentication import VerifiedJWTAuthentication
-from tutoring.sessions import sessions_for_viewer
+from tutoring.sessions import sessions_for_viewer, valid_tutor_sessions
+from tutoring.models import Booking
 from tutoring.views import UniversityEligible
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
@@ -58,8 +59,19 @@ class ChatView(APIView):
         self.context = serializer.validated_data.get("context", {})
         self.zone = ZoneInfo(self.context.get("timezone", "UTC"))
         self.day = self.context.get("date")
+        self.awaiting_course_name = self.context.get("awaiting_course_name", False)
+        self.unknown_course = self.context.get("unknown_course")
         if self.day and self.day < timezone.now().astimezone(self.zone).date():
             self.day = None
+        dismissal = re.fullmatch(r"(?:no[ ,.!]*)?(?:never\s*mind|forget it)(?:[ ,.!]*(?:thanks|thank you))?[.!]*", message, re.IGNORECASE)
+        if dismissal:
+            self.day = None
+            self.awaiting_course_name, self.unknown_course = False, None
+            return self.reply("No problem!", ids=[])
+        message = re.sub(r"^(?:no[ ,]*)?never\s*mind\s*[,!.]\s*", "", message, flags=re.IGNORECASE)
+        if self.unknown_course and re.fullmatch(r"that(?: is|'s) the full course name[.!]*", message, re.IGNORECASE):
+            self.awaiting_course_name = False
+            return self.reply(f"I couldn't find {self.unknown_course} in the catalog. You can browse Courses for the subjects currently supported.", ids=[])
         # Only complete social messages are handled locally. A question is never
         # discarded just because it starts with a greeting or thanks.
         social = re.fullmatch(r"(hi|hello|hey|thanks|thank\s+you)[\s!.,?]*", message, re.IGNORECASE)
@@ -108,6 +120,9 @@ class ChatView(APIView):
             if ids:
                 return self.reply("Which of the listed courses would you like on that date?")
             return self.search_sessions(request)
+        rating = re.fullmatch(r"(?:who is|who's) the (?:highest|best)[ -]rated (.+?) tutor[?! .]*", message, re.IGNORECASE)
+        if rating:
+            return self.rank_tutors(request, rating[1].strip())
         # Learning intent extracts a subject, rather than enumerating subjects.
         learning = re.fullmatch(r"(?:how\s+)?(?:can|could)\s+i\s+learn\s+(.+?)[.!?]*", message, re.IGNORECASE)
         if learning:
@@ -128,6 +143,10 @@ class ChatView(APIView):
         if search:
             return self.search_sessions(request, search.group(1).strip())
         choice = EXACT_QUESTIONS.get(message.casefold())
+        if (choice is None and self.awaiting_course_name and len(message) <= 100
+                and re.fullmatch(r"[\w +&'-]+", message)
+                and not re.match(r"(?:who|what|how|can|could|find|show|help)\b", message, re.IGNORECASE)):
+            return self.search_sessions(request, message, full_name=True)
         if choice is None:
             ids = self.context.get("candidate_course_ids", [])
             courses = self.active_courses().in_bulk(ids) if ids else {}
@@ -135,6 +154,8 @@ class ChatView(APIView):
                 "date": self.day.isoformat() if self.day else None,
                 "candidates": [{"code": courses[pk].code, "title": courses[pk].title} if pk in courses else None for pk in ids]}
             choice = classify_question(message, context=context)
+        if isinstance(choice, dict) and choice.get("choice") == "rank_tutors":
+            return self.rank_tutors(request, choice.get("course_code"))
         if isinstance(choice, dict) and choice.get("choice") == "search_sessions":
             if choice.get("date"):
                 self.day = datetime.strptime(choice["date"], "%Y-%m-%d").date()
@@ -154,16 +175,22 @@ class ChatView(APIView):
                                "timezone": str(self.zone)}
             if self.day:
                 data["context"]["date"] = self.day.isoformat()
+            if self.awaiting_course_name:
+                data["context"]["awaiting_course_name"] = True
+            if self.unknown_course:
+                data["context"]["unknown_course"] = self.unknown_course
         return Response(data)
 
     def active_courses(self):
         return Course.objects.filter(is_active=True).filter(Q(university__isnull=True) | Q(university__is_active=True))
 
-    def search_sessions(self, request, term=None, course_id=None):
+    def search_sessions(self, request, term=None, course_id=None, full_name=False):
         if not UniversityEligible().has_permission(request, self):
             return Response({"reply": UniversityEligible.message}, status=403,
                             headers={"Cache-Control": "no-store"})
         courses = self.active_courses()
+        # A resolved/new request replaces prior clarification, not just its IDs.
+        self.awaiting_course_name, self.unknown_course = False, None
         selected_course = None
         if course_id is not None:
             selected_course = courses.filter(pk=course_id).first()
@@ -183,7 +210,11 @@ class ChatView(APIView):
                 selected_course = matches[0]
                 course_id = selected_course.pk
             else:
-                return self.reply(f"I couldn't find {term} in the course catalog. What is the full course name?", ids=[])
+                self.unknown_course = term[:100]
+                self.awaiting_course_name = not full_name
+                next_step = ("You can browse Courses for the subjects currently supported." if full_name
+                             else "What is the full course name?")
+                return self.reply(f"I couldn't find {term} in the course catalog. {next_step}", ids=[])
         sessions = sessions_for_viewer(request.user).filter(
             Q(session_type="group", confirmed_seats__lt=4)
             | Q(session_type="one_on_one", confirmed_seats__lt=1)
@@ -208,4 +239,33 @@ class ChatView(APIView):
         reply = "\n\n".join(lines) if lines else empty + "Try a different course or date."
         ids = ([course_id] if course_id is not None else []) if "context" in request.data else None
         return self.reply(reply + "\n\nOpen Find a Tutor to book. Availability may change. Narrow your search by course name or code.", ids=ids)
+
+    def rank_tutors(self, request, term):
+        if not UniversityEligible().has_permission(request, self):
+            return Response({"reply": UniversityEligible.message}, status=403)
+        self.awaiting_course_name, self.unknown_course = False, None
+        if not term:
+            return self.reply("Which subject or course would you like tutor ratings for?", ids=[])
+        courses = self.active_courses().filter(Q(code__iexact=term) | Q(title__icontains=term))
+        names = list(courses.order_by("code").values_list("code", "title"))
+        if not names:
+            self.awaiting_course_name, self.unknown_course = True, term[:100]
+            return self.reply(f"I couldn't find {term} in the catalog, so I can't rank tutors for it. What is the full course name?", ids=[])
+        # Historical sessions, without availability/capacity filters. Reuse
+        # current exact-course approval and user/university/domain eligibility.
+        sessions = valid_tutor_sessions().filter(course__in=courses, end_at__lte=timezone.now())
+        ratings = Booking.objects.filter(session__in=sessions, status="confirmed", rating__isnull=False,
+            student_attendance_confirmed_at__isnull=False, tutor_attendance_confirmed_at__isnull=False)
+        ranked = ratings.order_by().values("session__tutor_id", "session__tutor__first_name", "session__tutor__last_name").annotate(
+            average=Avg("rating"), count=Count("pk")).order_by("-average", "session__tutor_id")
+        rows = list(ranked)
+        scope = "Scope: recorded student ratings for " + "; ".join(f"{code} - {title}" for code, title in names) + ", among currently eligible tutors approved for those courses."
+        if not rows:
+            return self.reply("There aren't enough recorded ratings to rank tutors for this subject reliably. " + scope
+                + " Ratings do not indicate current availability. Open Find a Tutor to check sessions.", ids=[])
+        top = [row for row in rows if row["average"] == rows[0]["average"]]
+        lines = [f"{(row['session__tutor__first_name'] + ' ' + row['session__tutor__last_name']).strip() or 'Tutor'}: {row['average']:.2f}/5 ({row['count']} ratings)" for row in top[:3]]
+        heading = "Highest recorded average" + (f" (tied across {len(top)} tutors; showing up to 3)" if len(top) > 1 else "")
+        return self.reply(heading + ":\n" + "\n".join(lines) + "\n\n" + scope
+            + " Small rating counts may not be representative. This is not a ranking of current availability; open Find a Tutor to check sessions.", ids=[])
 

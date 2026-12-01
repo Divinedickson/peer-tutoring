@@ -13,6 +13,8 @@ class SearchContextSerializer(serializers.Serializer):
     candidate_course_ids = serializers.ListField(child=CourseIdField(min_value=1, max_value=9223372036854775807), max_length=10, default=list)
     timezone = serializers.CharField(max_length=100, default="UTC")
     date = serializers.DateField(required=False, allow_null=True)
+    awaiting_course_name = serializers.BooleanField(default=False)
+    unknown_course = serializers.CharField(max_length=100, required=False)
 
     def validate_date(self, value):
         if value is not None and value.year == 9999:

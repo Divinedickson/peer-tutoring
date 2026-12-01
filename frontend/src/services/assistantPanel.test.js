@@ -133,3 +133,27 @@ test('assistant permission and sign-in failures give next steps without raw resp
     await assert.rejects(api.ask('Find tutoring sessions'), message)
   }
 })
+
+test('full-course clarification survives turns and dismissal clears it', async () => {
+  const bodies = []
+  const responses = [
+    { reply: 'What is the full course name?', context: { candidate_course_ids: [], awaiting_course_name: true, unknown_course: 'CRK' } },
+    { reply: 'That course is missing.', context: { candidate_course_ids: [], unknown_course: 'Christian Religious Knowledge' } },
+    { reply: 'No problem!', context: { candidate_course_ids: [] } },
+  ]
+  const api = createAssistantApi({ fetchImpl: async (_url, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response(JSON.stringify(responses.shift()))
+  } })
+  const panel = createAssistantPanel(api)
+  panel.start()
+  for (const question of ['CRK', 'Christian Religious Knowledge', 'no never mind thanks']) {
+    panel.setQuestion(question)
+    await panel.send()
+  }
+  assert.equal(bodies[1].context.awaiting_course_name, true)
+  assert.equal(bodies[2].context.unknown_course, 'Christian Religious Knowledge')
+  assert.equal(panel.getSnapshot().context.awaiting_course_name, undefined)
+  assert.equal(panel.getSnapshot().context.unknown_course, undefined)
+  panel.stop()
+})

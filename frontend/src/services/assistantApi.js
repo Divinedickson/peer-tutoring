@@ -39,7 +39,12 @@ export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), au
         if (ids !== undefined && (!Array.isArray(ids) || ids.length > 10 || ids.some((id) => !Number.isSafeInteger(id) || id <= 0))) throw new Error('Invalid search context.')
         const date = data.context?.date
         if (date !== undefined && (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))) throw new Error('Invalid search date.')
-        return { reply: data.reply, context: { candidate_course_ids: ids || [], timezone: context.timezone, ...(date ? { date } : {}) } }
+        const awaiting = data.context?.awaiting_course_name
+        const unknown = data.context?.unknown_course
+        if (awaiting !== undefined && typeof awaiting !== 'boolean') throw new Error('Invalid clarification state.')
+        if (unknown !== undefined && (typeof unknown !== 'string' || unknown.length > 100)) throw new Error('Invalid course name.')
+        return { reply: data.reply, context: { candidate_course_ids: ids || [], timezone: context.timezone, ...(date ? { date } : {}),
+          ...(awaiting ? { awaiting_course_name: true } : {}), ...(unknown ? { unknown_course: unknown } : {}) } }
       } catch (error) {
         if (error instanceof AssistantRequestError) throw error
         if (error.code === 'expired') throw new AssistantRequestError('Please sign in again to ask the Assistant.', { cause: error })

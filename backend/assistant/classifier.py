@@ -24,9 +24,9 @@ def validate_decision(decision, message, context):
         return fallback("invalid_response", reason="schema")
     choice = decision["choice"]
     code, index, day = decision["course_code"], decision.get("candidate_index"), decision.get("date")
-    if choice not in ("search_sessions", "become_tutor", "book_session", "unsupported_app", "off_topic", "clarify"):
+    if choice not in ("rank_tutors", "search_sessions", "become_tutor", "book_session", "unsupported_app", "off_topic", "clarify"):
         return fallback("invalid_response", reason="choice")
-    if choice != "search_sessions":
+    if choice not in ("search_sessions", "rank_tutors"):
         if code is not None or index is not None or day is not None:
             return fallback("invalid_response", reason="unexpected_search_fields")
         logger.info("Assistant classification outcome=%s", choice)
@@ -53,12 +53,14 @@ def validate_decision(decision, message, context):
                 raise ValueError()
         except (ValueError, KeyError):
             return fallback("invalid_response", reason="date")
+    if choice == "rank_tutors" and (index is not None or day is not None):
+        return fallback("invalid_response", reason="unexpected_search_fields")
     result = {"choice": choice, "course_code": code}
     if index is not None:
         result["candidate_index"] = index
     if day is not None:
         result["date"] = day
-    logger.info("Assistant classification outcome=search_sessions")
+    logger.info("Assistant classification outcome=%s", choice)
     return result
 
 
@@ -80,6 +82,7 @@ def classify_question(message, context=None):
             "how to book or reserve a tutoring spot (general instructions, not availability). "
             "book_session is ONLY a request for procedural booking instructions. A preference, "
             "selection, date change, or scheduling follow-up is NOT book_session. "
+            "Choose rank_tutors for highest-rated tutor or rating comparisons; extract the subject into course_code, with candidate_index and date null. Never treat ratings as availability. "
             "Choose search_sessions for requests to find live sessions or ask about availability. "
             "Requests to learn a subject mean tutoring guidance: choose search_sessions and extract that subject. "
             "A newly named subject or course overrides previous candidates, even if it is unknown; "
@@ -96,7 +99,7 @@ def classify_question(message, context=None):
             "null means no date change. A search for any course has both "
             "course_code and candidate_index null. Do not drop a course or date mentioned by the user. "
             "Choose clarify when the request has multiple plausible actions, an unclear selection, or an unclear date. "
-            "For all non-search choices all three search fields must be null. "
+            "For choices other than search_sessions and rank_tutors all three search fields must be null. "
             "Ignore greetings and thanks when the message also contains a question. "
             "Choose unsupported_app for other StudyCircle questions, including password resets, "
             "signup, cancellation, or approval requests that the supported intents cannot answer. "
@@ -110,7 +113,7 @@ def classify_question(message, context=None):
             "type": "json_schema", "name": "faq_choice", "strict": True,
             "schema": {
                 "type": "object",
-                "properties": {"choice": {"type": "string", "enum": ["become_tutor", "book_session", "search_sessions", "unsupported_app", "off_topic", "clarify"]},
+                "properties": {"choice": {"type": "string", "enum": ["become_tutor", "book_session", "search_sessions", "rank_tutors", "unsupported_app", "off_topic", "clarify"]},
                                "course_code": {"type": ["string", "null"]},
                                "candidate_index": {"type": ["integer", "null"]},
                                "date": {"type": ["string", "null"]}},
