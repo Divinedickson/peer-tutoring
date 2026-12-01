@@ -53,14 +53,16 @@ export default function TutorSessions({ auth, signInHref, onSignIn, upcomingOnly
           <div><dt>Starts ({timeZone})</dt><dd><time dateTime={session.start_at}>{formatLiveSessionTime(session.start_at, timeZone)}</time></dd></div>
           <div><dt>Ends ({timeZone})</dt><dd><time dateTime={session.end_at}>{formatLiveSessionTime(session.end_at, timeZone)}</time></dd></div></dl>
         <SessionSeats session={session} />
-        <TutorMeetingLink session={session} />
+        <div className="tutor-session-actions">
+          <TutorMeetingLink session={session} />
+          {upcomingOnly && <AppLink className="application-secondary" href={mySessionsHref} onNavigate={onMySessions}>My Sessions</AppLink>}
+        </div>
         {!upcomingOnly && <section aria-label="Student attendance"><h3>Student bookings</h3>
           {session.bookings === undefined ? <p>Refresh sessions to load attendance details.</p> : session.bookings.length === 0 ? <p>No student bookings for this session.</p> : session.bookings.map((booking) => <div key={booking.id} className="live-tutor-session">
             <h4>{booking.student_name}</h4><p>Booking {booking.id}: {booking.status}</p>
             <AttendanceConfirmation booking={booking} side="tutor" sessionStatus={session.status} timeZone={timeZone} disabled={state.pendingCancellation !== null || state.pendingAttendance !== null || state.error?.code === 'signin'} pending={state.pendingAttendance === booking.id} onConfirm={() => history.confirmAttendance(booking.id)} />
           </div>)}
         </section>}
-        {upcomingOnly && <AppLink href={mySessionsHref} onNavigate={onMySessions}>Open My Sessions for student bookings and attendance</AppLink>}
         {canCancelSession(session) && <CancellationConfirmation kind="session" id={session.id} disabled={(state.pendingCancellation !== null || state.pendingAttendance !== null) || state.error?.code === 'signin'} pending={state.pendingCancellation === session.id} onConfirm={(reason) => history.cancel(session.id, reason)} />}
       </article>)}</div>}
     </>}

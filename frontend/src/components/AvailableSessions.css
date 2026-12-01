@@ -49,3 +49,4 @@
 .live-tutor-card .live-session-card dl { grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 18px 0; }
 @media (max-width: 1023px) { .live-discovery-heading { margin-top: 24px; } }
 @media (max-width: 560px) { .live-session-toolbar { align-items: stretch; flex-direction: column; } .live-session-card dl { grid-template-columns: minmax(0, 1fr); } }
+.tutor-session-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
