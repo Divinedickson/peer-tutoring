@@ -49,7 +49,7 @@ class SessionSearchTests(TutoringFixture):
         self.assertIn("No available sessions", self.search().data["reply"])
 
     def test_no_matches(self):
-        self.assertIn("No available sessions", self.search("Find sessions for MISSING999").data["reply"])
+        self.assertIn("full course name", self.search("Find sessions for MISSING999").data["reply"])
 
     def test_signed_out_and_invalid_token_search(self):
         for credentials in ({}, {"HTTP_AUTHORIZATION": "Bearer invalid"}):
@@ -163,13 +163,13 @@ class SessionSearchTests(TutoringFixture):
     @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
     def test_broad_variations_preserve_course_date_and_booking_guidance(self, classifier):
         self.assertIn("TEST101", self.search("Show me available tutoring sessions for TEST101/").data["reply"])
-        self.assertIn("No available sessions", self.search("Show me available tutoring sessions for OTHER999/").data["reply"])
+        self.assertIn("full course name", self.search("Show me available tutoring sessions for OTHER999/").data["reply"])
         date = (self.start + timedelta(days=2)).date().isoformat()
         self.assertIn("No available sessions", self.search(f"What tutoring sessions are available {date}/").data["reply"])
         date = self.start.date().isoformat()
         self.assertIn("TEST101", self.search(f"Find tutoring sessions for TEST101 {date}/").data["reply"])
         self.assertIn("TEST101", self.search(f"What tutoring sessions are available on {date}/").data["reply"])
-        self.assertIn("No available sessions", self.search(f"Find tutoring sessions on {date} for OTHER999/").data["reply"])
+        self.assertIn("full course name", self.search(f"Find tutoring sessions on {date} for OTHER999/").data["reply"])
         self.assertEqual(self.search("How do I book a tutoring session?").data["reply"], APPROVED_REPLIES["book_session"])
         self.membership.email_verified = False
         self.membership.save()
@@ -312,3 +312,27 @@ class SessionSearchTests(TutoringFixture):
         self.assertIn("TEST101", response.data["reply"])
         Booking.objects.create(student=self.other, session=self.row)
         self.assertIn("different course or date", self.search().data["reply"])
+
+    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    def test_learning_subjects_replace_choices_and_keep_short_selections(self, classifier):
+        first = Course.objects.create(code="PY101", title="Introduction to Programming with Python")
+        second = Course.objects.create(code="PY201", title="Data Structures with Python")
+        biology = Course.objects.create(code="BIO101", title="Biology")
+        for question in ("Can I learn Python?", "How can I learn Python?"):
+            response = self.search(question)
+            self.assertEqual(response.data["context"]["candidate_course_ids"], [first.pk, second.pk])
+            context = response.data["context"]
+            selected = self.api.post("/api/assistant/chat/", {"message": "1", "context": context}, format="json")
+            self.assertIn("No available sessions for PY101 - " + first.title, selected.data["reply"])
+            self.assertEqual(selected.data["context"]["candidate_course_ids"], [first.pk])
+            unknown = self.api.post("/api/assistant/chat/", {"message": "CRK", "context": context}, format="json")
+            self.assertIn("CRK", unknown.data["reply"])
+            self.assertIn("full course name", unknown.data["reply"])
+            self.assertNotIn("No available sessions", unknown.data["reply"])
+            self.assertEqual(unknown.data["context"]["candidate_course_ids"], [])
+            replacement = self.api.post("/api/assistant/chat/", {"message": "Can I learn Biology?", "context": context}, format="json")
+            self.assertIn("BIO101", replacement.data["reply"])
+            self.assertEqual(replacement.data["context"]["candidate_course_ids"], [biology.pk])
+            guidance = self.api.post("/api/assistant/chat/", {"message": "Can I be a tutor?", "context": context}, format="json")
+            self.assertEqual(guidance.data["reply"], APPROVED_REPLIES["become_tutor"])
+        classifier.assert_not_called()

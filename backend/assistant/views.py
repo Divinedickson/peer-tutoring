@@ -108,6 +108,19 @@ class ChatView(APIView):
             if ids:
                 return self.reply("Which of the listed courses would you like on that date?")
             return self.search_sessions(request)
+        # Learning intent extracts a subject, rather than enumerating subjects.
+        learning = re.fullmatch(r"(?:how\s+)?(?:can|could)\s+i\s+learn\s+(.+?)[.!?]*", message, re.IGNORECASE)
+        if learning:
+            return self.search_sessions(request, learning[1].strip())
+        if re.fullmatch(r"can\s+i\s+(?:be|become)\s+a\s+tutor[.!?]*", message, re.IGNORECASE):
+            return self.reply(APPROVED_REPLIES["become_tutor"])
+        # A named course replaces pending choices; ordinal/date replies above
+        # retain them. Recognize bare catalog terms and code-shaped replies.
+        term = message.strip(" .!?,;/")
+        if (re.fullmatch(r"[A-Z]{2,10}(?:[- ]?\d{1,4}[A-Z]?)?", term)
+                or (self.context.get("candidate_course_ids") and re.fullmatch(r"[\w +&'-]+", term)
+                    and self.active_courses().filter(Q(code__iexact=term) | Q(title__icontains=term)).exists())):
+            return self.search_sessions(request, term)
         tutor = re.fullmatch(r"find (?:me )?(?:a |an )?(.+?) tutor[.!?]*", message, re.IGNORECASE)
         if tutor:
             return self.search_sessions(request, tutor[1].strip())
@@ -151,21 +164,26 @@ class ChatView(APIView):
             return Response({"reply": UniversityEligible.message}, status=403,
                             headers={"Cache-Control": "no-store"})
         courses = self.active_courses()
+        selected_course = None
         if course_id is not None:
-            if not courses.filter(pk=course_id).exists():
+            selected_course = courses.filter(pk=course_id).first()
+            if selected_course is None:
                 return self.reply("That course is no longer available. Which course would you like to search instead?", ids=[])
         elif term:
             matches = courses.filter(Q(code__iexact=term) | Q(title__icontains=term)).order_by("code", "pk")
             exact = matches.filter(code__iexact=term)
             matches = list((exact if exact.exists() else matches)[:11])
             if len(matches) > 10:
-                return Response({"reply": "Several courses match. Please narrow your search by course name or code."})
+                return self.reply("Several courses match. Please narrow your search by course name or code.", ids=[])
             if len(matches) > 1:
                 return self.reply("Which course would you like?\n\n" + "\n".join(
                     f"{index}. {course.code} - {course.title}" for index, course in enumerate(matches, 1)),
                     ids=[course.pk for course in matches])
             if matches:
-                course_id = matches[0].pk
+                selected_course = matches[0]
+                course_id = selected_course.pk
+            else:
+                return self.reply(f"I couldn't find {term} in the course catalog. What is the full course name?", ids=[])
         sessions = sessions_for_viewer(request.user).filter(
             Q(session_type="group", confirmed_seats__lt=4)
             | Q(session_type="one_on_one", confirmed_seats__lt=1)
@@ -185,7 +203,9 @@ class ChatView(APIView):
             f"Starts: {row.start_at.astimezone(self.zone).strftime('%Y-%m-%d %H:%M %Z')} ({self.zone})"
             for row in sessions
         ]
-        reply = ("\n\n".join(lines) if lines else "No available sessions match your search. Try a different course or date.")
+        empty = (f"No available sessions for {selected_course.code} - {selected_course.title} match your search. "
+                 if selected_course else "No available sessions match your search. ")
+        reply = "\n\n".join(lines) if lines else empty + "Try a different course or date."
         ids = ([course_id] if course_id is not None else []) if "context" in request.data else None
         return self.reply(reply + "\n\nOpen Find a Tutor to book. Availability may change. Narrow your search by course name or code.", ids=ids)
 
