@@ -110,6 +110,8 @@ class ChatView(APIView):
             words = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
             index = words.get(ordinal[1].lower()) or int(ordinal[1])
             ids = self.context.get("candidate_course_ids", [])
+            if not ids:
+                return self.reply("Which course are you looking for? Enter a course name or code.")
             if not 1 <= index <= len(ids):
                 return self.reply("Which course would you like? Choose from the last list or give a course name or code.")
             return self.search_sessions(request, course_id=ids[index - 1])

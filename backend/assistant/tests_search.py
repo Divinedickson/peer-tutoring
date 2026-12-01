@@ -206,6 +206,30 @@ class SessionSearchTests(TutoringFixture):
             self.assertIn("No available sessions", response.data["reply"])
         classifier.assert_not_called()
 
+    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider must not be called"))
+    def test_python_dismissal_then_number_does_not_reuse_choices(self, classifier):
+        first = Course.objects.create(code="PY101", title="Python fundamentals")
+        second = Course.objects.create(code="PY201", title="Python structures")
+        choices = self.search("Find me a Python tutor").data
+        self.assertEqual(choices["context"]["candidate_course_ids"], [first.pk, second.pk])
+        invalid = self.api.post("/api/assistant/chat/", {"message": "3", "context": choices["context"]}, format="json")
+        self.assertIn("Choose from the last list", invalid.data["reply"])
+        dismissed = self.api.post("/api/assistant/chat/", {
+            "message": "nevermind thanks", "context": choices["context"],
+        }, format="json")
+        self.assertEqual(dismissed.data["context"]["candidate_course_ids"], [])
+        with patch("assistant.views.ChatView.search_sessions") as search:
+            response = self.api.post("/api/assistant/chat/", {
+                "message": "2", "context": dismissed.data["context"],
+            }, format="json")
+            search.assert_not_called()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["reply"], "Which course are you looking for? Enter a course name or code.")
+        self.assertEqual(response.data["context"]["candidate_course_ids"], [])
+        self.assertNotIn("last list", response.data["reply"])
+        self.assertNotIn("Python", response.data["reply"])
+        classifier.assert_not_called()
+
     def test_invalid_selections_timezone_and_dates(self):
         for context in ({"candidate_course_ids": [-1]}, {"candidate_course_ids": [True]},
                         {"candidate_course_ids": ["1"]}, {"candidate_course_ids": [1, 1]}, {"timezone": "bad/zone"}):
