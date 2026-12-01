@@ -1,7 +1,8 @@
 import { assistantApi } from './assistantApi.js'
 
 export function createAssistantPanel(api = assistantApi) {
-  const initial = () => ({ question: '', messages: [], error: '', pending: false, failed: null })
+  const initial = () => ({ question: '', messages: [], error: '', pending: false, failed: null,
+    context: { candidate_course_ids: [], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } })
   let state = initial(), active = false, controller, sequence = 0
   const listeners = new Set()
   function update(patch) {
@@ -17,8 +18,10 @@ export function createAssistantPanel(api = assistantApi) {
     update({ pending: true, error: '', failed: null, question: '',
       messages: retry ? state.messages : [...state.messages, { id: ++sequence, role: 'student', text: message }] })
     try {
-      const reply = await api.ask(message, request.signal)
-      if (active && !request.signal.aborted) update({ messages: [...state.messages, { id: ++sequence, role: 'assistant', text: reply }] })
+      const result = await api.ask(message, request.signal, state.context)
+      if (active && !request.signal.aborted) update({
+        context: typeof result === 'string' ? initial().context : result.context,
+        messages: [...state.messages, { id: ++sequence, role: 'assistant', text: typeof result === 'string' ? result : result.reply }] })
     } catch {
       if (active && !request.signal.aborted) update({ failed: message, error: 'Could not get a reply. Check your connection or sign-in, then retry.' })
     } finally {

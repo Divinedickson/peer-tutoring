@@ -289,10 +289,12 @@ class ConversationalReplyTests(SimpleTestCase):
 
 
 class StarterTests(SimpleTestCase):
+    @patch("assistant.views.ChatView.search_sessions")
     @patch("assistant.views.classify_question")
-    def test_search_starter_asks_for_real_course_without_provider(self, provider):
+    def test_search_starter_searches_without_provider(self, provider, search):
+        from rest_framework.response import Response
+        search.return_value = Response({"reply": "Available sessions"})
         response = authenticated_client().post(reverse("assistant:chat"), {"message": "Find tutoring sessions"}, format="json")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("your course code", response.data["reply"])
-        self.assertNotIn("TEST101", response.data["reply"])
+        search.assert_called_once()
         provider.assert_not_called()

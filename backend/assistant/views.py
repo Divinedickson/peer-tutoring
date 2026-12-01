@@ -1,5 +1,8 @@
 import re
-from datetime import timezone
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+from django.utils import timezone
+from tutoring.models import Course
 
 from django.db.models import Q
 from accounts.authentication import VerifiedJWTAuthentication
@@ -52,6 +55,9 @@ class ChatView(APIView):
         serializer = ChatSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         message = serializer.validated_data["message"]
+        self.context = serializer.validated_data.get("context", {})
+        self.zone = ZoneInfo(self.context.get("timezone", "UTC"))
+        self.day = None
         # Only complete social messages are handled locally. A question is never
         # discarded just because it starts with a greeting or thanks.
         social = re.fullmatch(r"(hi|hello|hey|thanks|thank\s+you)[\s!.,?]*", message, re.IGNORECASE)
@@ -61,11 +67,34 @@ class ChatView(APIView):
         # Strip punctuated courtesy prefixes so canonical questions/commands
         # still work without a provider call, including during an outage.
         message = re.sub(r"^(?:(?:hi|hello|hey|thanks|thank\s+you)[!.,]+\s*)+", "", message, flags=re.IGNORECASE)
+        if re.search(r"\btomorrow\b", message, re.IGNORECASE):
+            self.day = timezone.now().astimezone(self.zone).date() + timedelta(days=1)
+            message = re.sub(r"\btomorrow\b", "", message, flags=re.IGNORECASE).strip(" ,.!?")
+        dated = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", message)
+        if dated:
+            try:
+                self.day = datetime.strptime(dated[1], "%Y-%m-%d").date()
+                if self.day < timezone.now().astimezone(self.zone).date() or self.day.year == 9999:
+                    raise ValueError()
+            except ValueError:
+                return Response({"reply": "Please choose a valid date today or later."})
+            message = message[:dated.start()].rstrip(" ,")
+        if re.fullmatch(r"(?:find tutoring sessions|any course(?:\s*,?\s*please)?|show me what[’']s available)[.!?]*", message, re.IGNORECASE):
+            return self.search_sessions(request)
+        ordinal = re.fullmatch(r"(?:the\s+)?(first|second|third|fourth|fifth|\d+)(?:\s+one)?", message, re.IGNORECASE)
+        if ordinal:
+            words = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
+            index = words.get(ordinal[1].lower()) or int(ordinal[1])
+            ids = self.context.get("candidate_course_ids", [])
+            if not 1 <= index <= len(ids):
+                return Response({"reply": "Please choose a course from the last list, or search by course name or code."})
+            return self.search_sessions(request, course_id=ids[index - 1])
+        tutor = re.fullmatch(r"find (?:me )?(?:a |an )?(.+?) tutor[.!?]*", message, re.IGNORECASE)
+        if tutor:
+            return self.search_sessions(request, tutor[1].strip())
         search = re.fullmatch(r"find sessions for\s+(.+)", message, flags=re.IGNORECASE)
         if search:
             return self.search_sessions(request, search.group(1).strip())
-        if message.casefold() == "find tutoring sessions":
-            return Response({"reply": "Which course would you like tutoring for? Send Find sessions for followed by your course code."})
         choice = EXACT_QUESTIONS.get(message.casefold())
         if choice is None:
             choice = classify_question(message)
@@ -76,23 +105,46 @@ class ChatView(APIView):
         reply = APPROVED_REPLIES.get(choice, SERVICE_REPLY)
         return Response({"reply": reply})
 
-    def search_sessions(self, request, term):
+    def search_sessions(self, request, term=None, course_id=None):
         if not UniversityEligible().has_permission(request, self):
             return Response({"reply": UniversityEligible.message}, status=403,
                             headers={"Cache-Control": "no-store"})
+        courses = Course.objects.filter(is_active=True).filter(Q(university__isnull=True) | Q(university__is_active=True))
+        if course_id is not None:
+            if not courses.filter(pk=course_id).exists():
+                return Response({"reply": "That course is no longer available. Please search again."})
+        elif term:
+            matches = courses.filter(Q(code__iexact=term) | Q(title__icontains=term)).order_by("code", "pk")
+            exact = matches.filter(code__iexact=term)
+            matches = list((exact if exact.exists() else matches)[:11])
+            if len(matches) > 10:
+                return Response({"reply": "Several courses match. Please narrow your search by course name or code."})
+            if len(matches) > 1:
+                return Response({"reply": "Which course would you like?\n\n" + "\n".join(
+                    f"{index}. {course.code} - {course.title}" for index, course in enumerate(matches, 1)),
+                    "context": {"candidate_course_ids": [course.pk for course in matches], "timezone": str(self.zone)}})
+            if matches:
+                course_id = matches[0].pk
         sessions = sessions_for_viewer(request.user).filter(
-            Q(course__code__iexact=term) | Q(course__title__icontains=term),
-        ).filter(
             Q(session_type="group", confirmed_seats__lt=4)
             | Q(session_type="one_on_one", confirmed_seats__lt=1)
-        ).order_by("start_at", "pk")[:3]
+        )
+        if course_id is not None:
+            sessions = sessions.filter(course_id=course_id)
+        elif term:
+            sessions = sessions.none()
+        if self.day:
+            start = datetime.combine(self.day, time.min, self.zone)
+            end = datetime.combine(self.day + timedelta(days=1), time.min, self.zone)
+            sessions = sessions.filter(start_at__gte=start, start_at__lt=end)
+        sessions = sessions.order_by("start_at", "pk")[:3]
         lines = [
             f"{row.course.code} - {row.course.title}\n"
             f"Tutor: {row.tutor.get_full_name().strip() or 'Tutor'}\n"
-            f"Starts: {row.start_at.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
+            f"Starts: {row.start_at.astimezone(self.zone).strftime('%Y-%m-%d %H:%M %Z')} ({self.zone})"
             for row in sessions
         ]
-        reply = ("\n\n".join(lines) if lines else "No available sessions match that course.")
-        return Response({"reply": reply + "\n\nOpen Find a Tutor to book. Availability may change."},
+        reply = ("\n\n".join(lines) if lines else "No available sessions match your search.")
+        return Response({"reply": reply + "\n\nOpen Find a Tutor to book. Availability may change. Narrow your search by course name or code."},
                         headers={"Cache-Control": "no-store"})
 

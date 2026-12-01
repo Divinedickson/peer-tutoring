@@ -8,6 +8,8 @@ from unittest.mock import patch
 from django.utils import timezone
 from tutoring.tests import TutoringFixture
 from tutoring.models import Booking, TutoringSession
+from tutoring.models import Course
+from datetime import datetime, timezone as utc_timezone
 
 
 class SessionSearchTests(TutoringFixture):
@@ -127,3 +129,84 @@ class SessionSearchTests(TutoringFixture):
         self.assertEqual(response.status_code, 200)
         self.assertIn("Starts:", response.data["reply"])
         classifier.assert_not_called()
+
+    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider must not be called"))
+    def test_broad_two_message_exchange_and_no_availability(self, classifier):
+        for message in ("Find tutoring sessions", "any course please", "any course, please", "show me what's available"):
+            response = self.search(message)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("TEST101", response.data["reply"])
+            self.assertIn("course name or code", response.data["reply"])
+        Booking.objects.create(student=self.other, session=self.row)
+        self.assertIn("No available sessions", self.search("any course please").data["reply"])
+        classifier.assert_not_called()
+
+    @patch("assistant.views.classify_question")
+    def test_python_second_course_tomorrow_in_student_timezone(self, classifier):
+        first = Course.objects.create(code="PY101", title="Introduction to Programming with Python")
+        second = Course.objects.create(code="PY201", title="Data Structures and Algorithms with Python")
+        self.application(course=second, status="approved")
+        # UTC Jan 2 is still Jan 1 in New York; tomorrow is local Jan 2.
+        now = datetime(2027, 1, 2, 2, tzinfo=utc_timezone.utc)
+        self.row.course = second
+        self.row.start_at = datetime(2027, 1, 3, 1, tzinfo=utc_timezone.utc)
+        self.row.end_at = self.row.start_at + timedelta(hours=1)
+        self.row.save()
+        with patch("django.utils.timezone.now", return_value=now):
+            response = self.api.post("/api/assistant/chat/", {"message": "Find me a Python tutor",
+                "context": {"timezone": "America/New_York"}}, format="json")
+            self.assertEqual(response.data["context"]["candidate_course_ids"], [first.pk, second.pk])
+            self.assertIn("1. PY101", response.data["reply"])
+            self.assertIn("2. PY201", response.data["reply"])
+            response = self.api.post("/api/assistant/chat/", {"message": "the second one, tomorrow",
+                "context": response.data["context"]}, format="json")
+            self.assertIn("PY201", response.data["reply"])
+            self.assertIn("2027-01-02 20:00 EST", response.data["reply"])
+            self.assertNotIn("PY101", response.data["reply"])
+            self.row.start_at = datetime(2027, 1, 3, 5, tzinfo=utc_timezone.utc)
+            self.row.end_at = self.row.start_at + timedelta(hours=1)
+            self.row.save()
+            response = self.api.post("/api/assistant/chat/", {"message": "the second one, tomorrow",
+                "context": {"candidate_course_ids": [first.pk, second.pk], "timezone": "America/New_York"}}, format="json")
+            self.assertIn("No available sessions", response.data["reply"])
+        classifier.assert_not_called()
+
+    def test_invalid_selections_timezone_and_dates(self):
+        for context in ({"candidate_course_ids": [-1]}, {"candidate_course_ids": [True]},
+                        {"candidate_course_ids": ["1"]}, {"candidate_course_ids": [1, 1]}, {"timezone": "bad/zone"}):
+            self.assertEqual(self.api.post("/api/assistant/chat/", {"message": "the second one", "context": context}, format="json").status_code, 400)
+        for ids, reply in (([], "Please choose"), ([999999], "no longer available")):
+            response = self.api.post("/api/assistant/chat/", {"message": "the first one", "context": {"candidate_course_ids": ids}}, format="json")
+            self.assertIn(reply, response.data["reply"])
+        self.assertIn("valid date", self.search("Find sessions for TEST101 2027-02-30").data["reply"])
+        self.course.is_active = False
+        self.course.save()
+        response = self.api.post("/api/assistant/chat/", {"message": "the first one",
+            "context": {"candidate_course_ids": [self.course.pk]}}, format="json")
+        self.assertIn("no longer available", response.data["reply"])
+
+    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    def test_broad_results_are_soonest_three_across_courses(self, classifier):
+        other_course = Course.objects.create(code="MATH101", title="Mathematics")
+        self.application(course=other_course, status="approved")
+        for offset in (4, 1, 3, 2):
+            start = self.start + timedelta(hours=offset)
+            TutoringSession.objects.create(tutor=self.user, course=other_course,
+                topic="Review", start_at=start, end_at=start + timedelta(minutes=30),
+                meeting_url="https://meet.google.com/format-only")
+        reply = self.search("Find tutoring sessions").data["reply"]
+        self.assertEqual(reply.count("Starts:"), 3)
+        self.assertLess(reply.index("TEST101"), reply.index("MATH101"))
+        self.assertNotIn((self.start + timedelta(hours=3)).strftime("%Y-%m-%d %H:%M"), reply)
+        classifier.assert_not_called()
+
+    @override_settings(ASSISTANT_PROVIDER="groq", GROQ_API_KEY="test-placeholder", ASSISTANT_MODEL="openai/gpt-oss-20b")
+    @patch("assistant.classifier.urlopen")
+    def test_model_course_name_is_resolved_against_catalog(self, transport):
+        Course.objects.create(code="PY101", title="Python fundamentals")
+        Course.objects.create(code="PY201", title="Python structures")
+        transport.return_value = io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
+            "message": {"content": json.dumps({"choice": "search_sessions", "course_code": "Python"})}}]}).encode())
+        response = self.search("Could someone help me with Python?")
+        self.assertIn("Which course", response.data["reply"])
+        self.assertEqual(len(response.data["context"]["candidate_course_ids"]), 2)

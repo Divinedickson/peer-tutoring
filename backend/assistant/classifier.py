@@ -33,8 +33,8 @@ def classify_question(message):
             "to become a tutor in StudyCircle. Choose book_session for questions about "
             "how to book or reserve a tutoring spot (general instructions, not availability). "
             "Choose search_sessions for requests to find live sessions or ask about availability. "
-            "Extract the explicitly mentioned course code into course_code; never invent one. "
-            "For availability without a course code, choose search_sessions with course_code null. "
+            "Extract the explicitly mentioned course code or course name (such as Python) into course_code; never invent one. "
+            "For availability without a course code or name, choose search_sessions with course_code null. "
             "For all other choices course_code must be null. "
             "Ignore greetings and thanks when the message also contains a question. "
             "Choose unsupported_app for other StudyCircle questions, including password resets, "
@@ -105,7 +105,7 @@ def classify_question(message):
                 if isinstance(code, str):
                     code = code.strip().upper()
                     # Bounded course identifier, explicitly present in the question.
-                    if (re.fullmatch(r"[A-Z]{1,12}[ -]?[0-9]{1,6}[A-Z]?", code)
+                    if (len(code) <= 100 and re.fullmatch(r"[A-Z0-9][A-Z0-9 +&-]*", code)
                             and re.search(r"(?<![A-Za-z0-9])" + re.escape(code) + r"(?![A-Za-z0-9])", message, re.IGNORECASE)):
                         return {"choice": "search_sessions", "course_code": code}
                 return fallback("invalid_response")

@@ -4,7 +4,7 @@ import { authClient } from './authClient.js'
 
 export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), auth = authClient, timeoutMs = 12000 } = {}) {
   return {
-    async ask(message, signal) {
+    async ask(message, signal, context) {
       const controller = new AbortController()
       const abort = () => controller.abort()
       if (signal?.aborted) throw new Error('Request cancelled.')
@@ -24,7 +24,7 @@ export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), au
           method: 'POST', mode: 'same-origin', credentials: 'same-origin',
           cache: 'no-store', redirect: 'error', signal: controller.signal,
           headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-          body: JSON.stringify({ message }),
+          body: JSON.stringify({ message, ...(context ? { context } : {}) }),
         })
         checkAccount()
         if (response.status === 401) throw new AssistantRequestError('Please sign in again to ask the Assistant.')
@@ -34,7 +34,10 @@ export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), au
         checkAccount()
         if (!response.ok) throw new Error('Could not send your question. Please try again.')
         if (typeof data?.reply !== 'string' || !data.reply.trim()) throw new Error('Invalid reply.')
-        return data.reply
+        if (!context) return data.reply
+        const ids = data.context?.candidate_course_ids
+        if (ids !== undefined && (!Array.isArray(ids) || ids.length > 10 || ids.some((id) => !Number.isSafeInteger(id) || id <= 0))) throw new Error('Invalid search context.')
+        return { reply: data.reply, context: { candidate_course_ids: ids || [], timezone: context.timezone } }
       } catch (error) {
         if (error instanceof AssistantRequestError) throw error
         if (error.code === 'expired') throw new AssistantRequestError('Please sign in again to ask the Assistant.', { cause: error })

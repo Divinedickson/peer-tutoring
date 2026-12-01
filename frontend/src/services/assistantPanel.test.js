@@ -88,6 +88,27 @@ test('account unmount clears transcript and ignores late replies after restart',
   assert.equal(panel.getSnapshot().question, '')
 })
 
+test('drawer carries only ordered course candidates and timezone across a selection, and clears them on reset', async () => {
+  const bodies = []
+  const api = createAssistantApi({ fetchImpl: async (_url, options) => {
+    const body = JSON.parse(options.body)
+    bodies.push(body)
+    return new Response(JSON.stringify(bodies.length === 1
+      ? { reply: '1. Python intro\n2. Python structures', context: { candidate_course_ids: [11, 22] } }
+      : { reply: 'Python structures tomorrow' }))
+  } })
+  const panel = createAssistantPanel(api)
+  panel.start(); panel.setQuestion('Find me a Python tutor'); await panel.send()
+  assert.deepEqual(panel.getSnapshot().context.candidate_course_ids, [11, 22])
+  panel.setQuestion('the second one, tomorrow'); await panel.send()
+  assert.deepEqual(bodies[1], { message: 'the second one, tomorrow', context: {
+    candidate_course_ids: [11, 22], timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } })
+  assert.equal(panel.getSnapshot().messages[3].text, 'Python structures tomorrow')
+  panel.stop(); panel.start()
+  assert.deepEqual(panel.getSnapshot().context.candidate_course_ids, [])
+  assert.deepEqual(panel.getSnapshot().messages, [])
+})
+
 
 test('assistant permission and sign-in failures give next steps without raw response details', async () => {
   for (const [status, message] of [[401, /sign in again/], [403, /school details/], [429, /wait a moment/]]) {
