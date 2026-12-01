@@ -1,3 +1,4 @@
+from .classifier import ACTIONS
 from .views import SERVICE_REPLY, APPROVED_REPLIES
 import io
 from types import SimpleNamespace
@@ -91,7 +92,7 @@ class ModelMatchingTests(SimpleTestCase):
 
     def provider_response(self, choice):
         if isinstance(choice, dict):
-            choice = {"course_code": None, **choice}
+            choice = {"course_code": None, "candidate_index": None, "date": None, "time_from": None, "time_until": None, **choice}
         return io.BytesIO(json.dumps({
             "status": "completed",
             "output": [{"type": "message", "content": [
@@ -113,7 +114,7 @@ class ModelMatchingTests(SimpleTestCase):
 
     @patch("assistant.classifier.urlopen")
     def test_tutor_paraphrase_uses_validated_choice_and_approved_answer(self, transport):
-        transport.return_value = self.provider_response({"choice": "become_tutor"})
+        transport.return_value = self.provider_response({"action": "become_tutor"})
         self.assertEqual(self.ask("How can I sign up to tutor?"),
             "Open Become a Tutor, select a course, and submit your application. "
             "An admin must approve it before you can create sessions for that course.")
@@ -123,21 +124,21 @@ class ModelMatchingTests(SimpleTestCase):
         self.assertEqual(payload["input"], "How can I sign up to tutor?")
         self.assertEqual(payload["model"], "test-model")
         self.assertFalse(payload["store"])
-        self.assertEqual(payload["text"]["format"]["schema"]["properties"]["choice"]["enum"],
-                         ["become_tutor", "book_session", "search_sessions", "rank_tutors", "unsupported_app", "off_topic", "clarify"])
+        self.assertEqual(payload["text"]["format"]["schema"]["properties"]["action"]["enum"],
+                         list(ACTIONS))
         self.assertEqual(transport.call_args.kwargs["timeout"], 8)
 
     @patch("assistant.classifier.urlopen")
     def test_password_question_gets_fallback(self, transport):
-        transport.return_value = self.provider_response({"choice": "unsupported_app"})
+        transport.return_value = self.provider_response({"action": "unsupported_app"})
         self.assertEqual(self.ask("How do I reset my password?"),
                          APPROVED_REPLIES["unsupported_app"])
 
     @patch("assistant.classifier.urlopen")
     def test_invalid_choices_never_become_replies(self, transport):
-        for decision in ({"choice": "other"}, {"choice": "BECOME_TUTOR"},
-                         {"choice": "become_tutor", "reply": "unapproved"},
-                         {"choice": []}, {}, [], None):
+        for decision in ({"action": "other"}, {"action": "BECOME_TUTOR"},
+                         {"action": "become_tutor", "reply": "unapproved"},
+                         {"action": []}, {}, [], None):
             with self.subTest(decision=decision):
                 transport.return_value = self.provider_response(decision)
                 self.assertEqual(self.ask("question"), SERVICE_REPLY)
@@ -188,19 +189,19 @@ class GroqMatchingTests(SimpleTestCase):
         ):
             with self.subTest(choice=choice):
                 transport.return_value = io.BytesIO(json.dumps({"choices": [{
-                    "finish_reason": "stop", "message": {"content": json.dumps({"choice": choice, "course_code": None})},
+                    "finish_reason": "stop", "message": {"content": json.dumps({"action": choice, "course_code": None, "candidate_index": None, "date": None, "time_from": None, "time_until": None})},
                 }]}).encode())
                 response = authenticated_client().post(reverse("assistant:chat"), {"message": message}, format="json")
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json(), {"reply": reply})
                 payload = json.loads(transport.call_args.args[0].data)
-                self.assertEqual(payload["response_format"]["json_schema"]["schema"]["properties"]["choice"]["enum"],
-                                 ["become_tutor", "book_session", "search_sessions", "rank_tutors", "unsupported_app", "off_topic", "clarify"])
+                self.assertEqual(payload["response_format"]["json_schema"]["schema"]["properties"]["action"]["enum"],
+                                 list(ACTIONS))
 
     @patch("assistant.classifier.urlopen")
     def test_groq_contract_and_approved_reply(self, transport):
         transport.return_value = io.BytesIO(json.dumps({"choices": [{
-            "finish_reason": "stop", "message": {"content": '{"choice":"become_tutor","course_code":null}'},
+            "finish_reason": "stop", "message": {"content": '{"action":"become_tutor","course_code":null,"candidate_index":null,"date":null,"time_from":null,"time_until":null}'},
         }]}).encode())
         response = authenticated_client().post(reverse("assistant:chat"),
                                     {"message": "How can I sign up to tutor?"}, format="json")
@@ -233,15 +234,16 @@ class GroqMatchingTests(SimpleTestCase):
                 self.assertNotIn("private question", str(captured.output))
         transport.side_effect = None
         for body, category in (
-            ({"choices": [{"finish_reason": "stop", "message": {"content": '{"choice":"off_topic","course_code":null}'}}]}, "off_topic"),
-            ({"choices": [{"finish_reason": "stop", "message": {"content": '{"choice":"unknown","course_code":null}'}}]}, "invalid_response"),
-            ({"choices": [{"finish_reason": "length", "message": {"content": '{"choice":"become_tutor","course_code":null}'}}]}, "invalid_response"),
+            ({"choices": [{"finish_reason": "stop", "message": {"content": '{"action":"off_topic","course_code":null,"candidate_index":null,"date":null,"time_from":null,"time_until":null}'}}]}, "off_topic"),
+            ({"choices": [{"finish_reason": "stop", "message": {"content": '{"action":"unknown","course_code":null,"candidate_index":null,"date":null,"time_from":null,"time_until":null}'}}]}, "invalid_response"),
+            ({"choices": [{"finish_reason": "length", "message": {"content": '{"action":"become_tutor","course_code":null,"candidate_index":null,"date":null,"time_from":null,"time_until":null}'}}]}, "invalid_response"),
             ({"choices": []}, "invalid_response"),
             ({"output": []}, "invalid_response"),
         ):
             transport.return_value = io.BytesIO(json.dumps(body).encode())
             with self.assertLogs("assistant.classifier", level="INFO") as captured:
-                self.assertEqual(classify_question("private question"), "off_topic" if category == "off_topic" else "service_unavailable")
+                result = classify_question("private question")
+                self.assertEqual(result["action"] if isinstance(result, dict) else result, "off_topic" if category == "off_topic" else "service_unavailable")
             self.assertIn("outcome=" + category, captured.output[0])
 
 
@@ -254,18 +256,20 @@ class ConversationalReplyTests(SimpleTestCase):
         return response.data["reply"]
 
     @patch("assistant.classifier.urlopen")
-    def test_standalone_social_messages_are_local(self, provider):
+    def test_standalone_social_messages_remain_usable_during_outage(self, provider):
+        provider.side_effect = TimeoutError()
         for message in ("Hi", "Hi,", "Hello", "  HELLO! ", "hey"):
             self.assertEqual(self.ask(message), APPROVED_REPLIES["greeting"])
         for message in ("Thanks", "Thank you", "Thanks!", " THANK YOU. "):
             self.assertEqual(self.ask(message), APPROVED_REPLIES["thanks"])
-        provider.assert_not_called()
+        provider.assert_called()
 
     @patch("assistant.classifier.urlopen")
-    def test_mixed_canonical_question_remains_local(self, provider):
+    def test_mixed_canonical_question_remains_usable_during_outage(self, provider):
+        provider.side_effect = TimeoutError()
         self.assertEqual(self.ask("Thanks! How do I book a tutoring session?"), APPROVED_REPLIES["book_session"])
         self.assertEqual(self.ask("Hello, How do I become a tutor?"), APPROVED_REPLIES["become_tutor"])
-        provider.assert_not_called()
+        provider.assert_called()
 
     @patch("assistant.classifier.urlopen")
     def test_mixed_paraphrase_and_distinct_unsupported_outcomes(self, provider):
@@ -275,7 +279,7 @@ class ConversationalReplyTests(SimpleTestCase):
             ("Write me a recipe for soup", "off_topic"),
         ):
             provider.return_value = io.BytesIO(json.dumps({"choices": [{
-                "finish_reason": "stop", "message": {"content": json.dumps({"choice": choice, "course_code": None})},
+                "finish_reason": "stop", "message": {"content": json.dumps({"action": choice, "course_code": None, "candidate_index": None, "date": None, "time_from": None, "time_until": None})},
             }]}).encode())
             self.assertEqual(self.ask(message), APPROVED_REPLIES[choice])
         self.assertNotEqual(APPROVED_REPLIES["unsupported_app"], APPROVED_REPLIES["off_topic"])
@@ -291,10 +295,11 @@ class ConversationalReplyTests(SimpleTestCase):
 class StarterTests(SimpleTestCase):
     @patch("assistant.views.ChatView.search_sessions")
     @patch("assistant.views.classify_question")
-    def test_search_starter_searches_without_provider(self, provider, search):
+    def test_search_starter_searches_during_provider_outage(self, provider, search):
         from rest_framework.response import Response
+        provider.return_value = "service_unavailable"
         search.return_value = Response({"reply": "Available sessions"})
         response = authenticated_client().post(reverse("assistant:chat"), {"message": "Find tutoring sessions"}, format="json")
         self.assertEqual(response.status_code, 200)
         search.assert_called_once()
-        provider.assert_not_called()
+        provider.assert_called()

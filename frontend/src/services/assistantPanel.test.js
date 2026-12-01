@@ -157,3 +157,63 @@ test('full-course clarification survives turns and dismissal clears it', async (
   assert.equal(panel.getSnapshot().context.unknown_course, undefined)
   panel.stop()
 })
+
+test('semantic search context carries the last question and time filters, then dismissal clears them', async () => {
+  const bodies = []
+  const responses = [
+    { reply: 'Which course would you like?', context: { candidate_course_ids: [11, 22], search_active: true, last_question: 'Which course would you like?' } },
+    { reply: 'Which listed course should use that time preference?', context: {
+      candidate_course_ids: [11, 22], search_active: true, last_question: 'Which listed course should use that time preference?',
+      date: '2027-01-04', time_from: '12:30', time_until: '18:00',
+    } },
+    { reply: 'No problem!', context: { candidate_course_ids: [], search_active: false } },
+    { reply: 'Which course are you looking for? Enter a course name or code.', context: { candidate_course_ids: [], search_active: false } },
+  ]
+  const panel = createAssistantPanel(createAssistantApi({ fetchImpl: async (_url, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response(JSON.stringify(responses.shift()))
+  } }))
+  panel.start()
+  for (const question of ['Find me a Python tutor', 'anything later this afternoon?', "I will look another time", '2']) {
+    panel.setQuestion(question); await panel.send()
+  }
+  assert.equal(bodies[1].context.last_question, 'Which course would you like?')
+  assert.equal(bodies[2].context.time_from, '12:30')
+  assert.equal(bodies[2].context.time_until, '18:00')
+  assert.equal(bodies[3].context.search_active, false)
+  assert.deepEqual(bodies[3].context.candidate_course_ids, [])
+  for (const field of ['last_question', 'date', 'time_from', 'time_until']) {
+    assert.equal(bodies[3].context[field], undefined)
+  }
+  assert.equal(Object.hasOwn(bodies[2], 'messages'), false)
+  panel.stop()
+  assert.equal(panel.getSnapshot().context.search_active, undefined)
+})
+
+test('invalid question or time context is rejected', async () => {
+  for (const context of [{ last_question: 3 }, { time_from: '25:00' }, { search_active: 'yes' }, { broad_search: 'yes' }]) {
+    const api = createAssistantApi({ fetchImpl: async () => new Response(JSON.stringify({ reply: 'Question', context })) })
+    await assert.rejects(api.ask('help', undefined, { timezone: 'UTC' }), /Could not get a reply/)
+  }
+})
+
+test('explicit broad-search scope persists for refinement and disappears on a named search', async () => {
+  const bodies = []
+  const responses = [
+    { reply: 'Available sessions', context: { candidate_course_ids: [], search_active: true, broad_search: true } },
+    { reply: 'No Finance sessions', context: { candidate_course_ids: [9], search_active: true } },
+    { reply: 'No Finance sessions tomorrow', context: { candidate_course_ids: [9], search_active: true } },
+  ]
+  const panel = createAssistantPanel(createAssistantApi({ fetchImpl: async (_url, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response(JSON.stringify(responses.shift()))
+  } }))
+  panel.start()
+  for (const question of ['What are available sessions?', 'I need a finance tutor', 'tomorrow']) {
+    panel.setQuestion(question); await panel.send()
+  }
+  assert.equal(bodies[1].context.broad_search, true)
+  assert.equal(bodies[2].context.broad_search, undefined)
+  assert.deepEqual(bodies[2].context.candidate_course_ids, [9])
+  panel.stop()
+})

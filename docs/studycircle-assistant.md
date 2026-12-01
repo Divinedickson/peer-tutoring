@@ -1,6 +1,6 @@
 # StudyCircle Assistant
 
-This guide describes the current implementation. The assistant provides two approved FAQs and read-only session discovery. **Students book through Find a Tutor**, not through chat. It cannot create bookings, approve tutors, cancel sessions, or change accounts.
+This guide describes the current implementation. The assistant provides two approved FAQs, read-only session discovery, and subject-specific tutor rating lookups. **Students book through Find a Tutor**, not through chat. It cannot create bookings, approve tutors, cancel sessions, or change accounts.
 
 ## Signed-in chat drawer
 
@@ -20,7 +20,7 @@ Old `/assistant` links wait for session restoration. Signed-out visitors use the
 
 ## Request flow
 
-1. [assistantPanel.js](../frontend/src/services/assistantPanel.js) appends the student's message and calls [assistantApi.js](../frontend/src/services/assistantApi.js). Only the current message is sent; previous bubbles are display history, not model context. A failed network/API request can be retried without duplicating the student bubble.
+1. [assistantPanel.js](../frontend/src/services/assistantPanel.js) appends the student's message and calls [assistantApi.js](../frontend/src/services/assistantApi.js). The current message and bounded search context are sent: ordered candidate course IDs, timezone, date/time preferences, pending full-name clarification, search status, and the assistant's last question. Previous bubbles remain display history; the full transcript is not sent. A failed network/API request can be retried without duplicating the student bubble.
 2. The API client obtains an access token through [authClient.js](../frontend/src/services/authClient.js), including its existing refresh behavior, and posts JSON to `/api/assistant/chat/` with a Bearer header. Its timeout is 12 seconds.
 3. [config/urls.py](../backend/config/urls.py) includes [assistant/urls.py](../backend/assistant/urls.py), which routes to `ChatView.post()` in [views.py](../backend/assistant/views.py).
 4. `VerifiedJWTAuthentication` and `IsAuthenticated` run **before** message validation, Groq, or session queries. The database user must remain active with a verified login email. Missing/invalid authentication returns 401. University eligibility is additionally required for live search, not for FAQs.
@@ -37,19 +37,33 @@ Old `/assistant` links wait for session restoration. Signed-out visitors use the
 
 Authentication/validation errors use DRF error responses; search eligibility failures return 403 with a `reply`. The frontend treats non-success HTTP responses as errors and offers retry. Replies are rendered as plain text, never HTML.
 
-## Local answers and model classification
+## Intent actions and local fallback
 
-`ChatView` handles these locally, without Groq:
+Natural-language messages go to [classifier.py](../backend/assistant/classifier.py) with the current search context. Django resolves candidate IDs to current catalog codes/titles before sending context to Groq; it does not send private account details or session meeting links. The last question tells the classifier whether the assistant was asking for a selection or a full course name.
 
-- Standalone `Hi`, `Hello`, `Hey`, `Thanks`, and `Thank you`, case-insensitively, with supported trailing punctuation.
-- Canonical `How do I become a tutor?` and `How do I book a tutoring session?`, ignoring capitalization and outer whitespace.
-- Explicit `Find sessions for TEST101` commands, which go directly to authenticated live search.
+Groq must return exactly these fields: `action`, `course_code`, `candidate_index`, `date`, `time_from`, and `time_until`. The prompt defines actions by meaning, without embedding the held-out regression paraphrases:
 
-Punctuated courtesy prefixes are removed first: `Thanks! How do I book a tutoring session?` still matches the canonical FAQ. Other mixed messages reach the classifier with instructions to answer the actual question rather than the greeting.
+- `start_search` starts a named subject search and clears previous choices and time filters. The subject is extracted even when it is not an official course code; Django resolves it against the live catalog.
+- `browse_sessions` explicitly requests sessions across subjects. It alone authorizes a new search without a course filter. Missing subject extraction in `start_search` instead asks for the course name/code.
+- `refine_search` retains the search while adjusting date/time preferences.
+- `provide_course_name` answers a pending full-name question or confirms that the supplied name is complete. Django requires the clarification context and a grounded name.
+- `select_course` selects a valid 1-based position in the offered choices.
+- `dismiss_search` clears choices, date/time preferences, and clarification state.
+- `clarify` produces one Django-authored question.
+- `clarify_time` distinguishes an ambiguous time reply from a decision to pause: "Do you mean later today, or would you like to pause the search?" It retains the choices and filters.
+- `become_tutor`, `book_session`, and `rank_tutors` preserve application guidance, booking instructions, and recorded-rating lookup. Social and unsupported/off-topic actions have separate approved replies.
 
-[classifier.py](../backend/assistant/classifier.py) asks Groq for structured JSON containing exactly `choice` and `course_code`. Allowed choices are `become_tutor`, `book_session`, `search_sessions`, `unsupported_app`, and `off_topic`. All non-search choices require a null course code. Django validates the fields and label; model-written prose is never presented as the answer.
+A withdrawal of the search differs from a request for sessions at a later time. A time preference can refine the search before a course has been chosen: Django keeps the choices, saves the filter, and asks which course to use. Local dates and inclusive/exclusive start-time bounds use the student's timezone. Day-part conventions are morning 06:00-12:00, afternoon 12:00-18:00, and evening 18:00-23:59. Changing the date clears the old time window unless restated.
 
-For search, an extracted code is trimmed, uppercased, and checked against `[A-Z]{1,12}[ -]?[0-9]{1,6}[A-Z]?`. It must also appear explicitly in the submitted question with identifier boundaries. Invalid or invented codes produce the service-failure reply rather than a query. A null search code asks which course the student wants. Since each request is independent, answer with a complete request such as `Find sessions for TEST101`, not just `TEST101`.
+An initial request such as "I need a chemistry session for today" carries the student's local date through course selection. Both the options and an empty result show the requested date and timezone; empty results also name the selected course. After options, "later" asks the time clarification above. "Later today" keeps the options and narrows session start times; "I'll look another time" clears the search.
+
+Django validates the entire action schema, catalog selections, grounded course terms, dates, and time bounds. Model prose is never displayed or executed. Context is untrusted navigation state, not authorization; every search still checks current database eligibility and availability.
+
+An unresolved subject never falls through to all sessions. A known course with no availability is named in the empty-results reply; an unknown subject asks for the full name. A new named subject replaces previous course choices. The drawer preserves an explicit `broad_search` flag only for cross-subject browsing, so a time refinement cannot accidentally broaden a named or unresolved search.
+
+Canonical FAQs, code-shaped course identifiers, explicit `Find sessions for TEST101` commands, and unambiguous numbered selections retain local shortcuts. Other natural language reaches Groq first. If Groq fails or returns an invalid action, the existing deterministic local commands, broad search, social replies and simple selection/date handlers remain available. Unknown phrasing gets a useful next step instead of an off-topic reply.
+
+An unknown course asks for its full name; the next supplied name is searched as a whole phrase. If "Finance" still has no match, Django replies: "I couldn’t find Finance in the course catalog. You can browse Courses for supported subjects." The pending question and active search are cleared. The last unknown name remains only to understand a follow-up confirming it was already complete; it does not select a course or authorize an unfiltered search. Confirmation that it is already the full name does not trigger the same question again. After dismissal, a number gets: "Which course are you looking for? Enter a course name or code."
 
 ## Live search and booking boundary
 
@@ -59,7 +73,7 @@ The viewer needs an active account, verified login and university emails, both s
 
 The shared query checks the tutor's current eligibility, verified membership, active exact domain, university/course match, active course/university, and approved application for that exact course. Sessions must be scheduled and inside the booking window in [scheduling.py](../backend/tutoring/scheduling.py): one-on-one before start, group strictly before start plus ten minutes. It hides sessions for which this viewer already has a confirmed booking.
 
-The assistant filters by exact case-insensitive course code **or** case-insensitive course-title substring, then requires an open seat (fewer than one/four confirmed bookings for one-on-one/group). It returns at most three rows ordered by start time and ID, with course code/title, tutor display name, and start time labeled **UTC**. It exposes no email addresses, attendees, or meeting links. No matches gets an explicit message.
+The assistant filters by exact case-insensitive course code **or** case-insensitive course-title substring, then requires an open seat (fewer than one/four confirmed bookings for one-on-one/group). It returns at most three rows ordered by start time and ID, with course code/title, tutor display name, and start time labeled with the student's timezone (UTC for message-only requests). It exposes no email addresses, attendees, or meeting links. No matches gets an explicit message.
 
 A distinction in the current code: the shared discovery query also allows upcoming full groups to be returned for a disabled Full card in Find a Tutor. The assistant applies an extra open-seat filter so its recommendations are bookable candidates. Both rely on current database counts. Discovery does not reserve a seat or guarantee that booking will succeed; eligibility, capacity, conflicts, and cutoff are rechecked by the existing booking service when the student books through Find a Tutor.
 
@@ -100,21 +114,21 @@ These are expected behaviors, not additional claims of individual manual tests. 
 
 | Question | Expected reply/behavior |
 | --- | --- |
-| `Hi` / `Hello` | `Hi! I can help you find tutoring sessions, book a spot, or learn how to become a tutor.` |
+| `Hi` / `Hello` | `Hi! I can help you find tutoring sessions, learn how to book, or learn how to become a tutor.` |
 | `Thanks!` / `Thank you` | `You're welcome! Let me know if you need help finding sessions, booking, or applying to become a tutor.` |
 | `How do I become a tutor?` / `How can I sign up to tutor?` | `Open Become a Tutor, select a course, and submit your application. An admin must approve it before you can create sessions for that course.` |
 | `Thanks! How do I book a tutoring session?` / `How can I reserve a tutoring spot?` | The approved booking reply shown in the JSON example above. |
 | `Find sessions for TEST101` / `Any tutoring available for TEST101?` | Up to three current results, then `Open Find a Tutor to book. Availability may change.` |
-| Search with no matching available rows | `No available sessions match that course.` followed by the Find a Tutor direction. |
-| `Any tutoring available?` | `Which course would you like tutoring for? Please provide its course code.` |
+| Search with no matching available rows | Names the known course when selected, explains that no sessions match, and suggests another course/date. An unknown course instead asks for its full name. |
+| `Any tutoring available?` | Up to three bookable sessions across courses, or the normal no-results reply. |
 | `How do I change my StudyCircle password?` | `I don't have the answer to that StudyCircle question yet. I can help you find sessions, book a spot, or apply to become a tutor.` |
 | `Write me a recipe for soup` | `I can help with StudyCircle: finding tutoring sessions, booking a spot, or applying to become a tutor.` |
-| Provider failure during a paraphrase | `The assistant service is temporarily unavailable. Please try again shortly. You can also open Find a Tutor to browse sessions.` |
+| Provider failure during a paraphrase | Uses the local fallback when it can interpret the request; otherwise points to Find a Tutor or the explicit `Find sessions for` command. |
 
 ## Adding an approved FAQ
 
 1. Add the reviewed answer under a new label in `APPROVED_REPLIES` in `assistant/views.py` and map its lowercase canonical question in `EXACT_QUESTIONS`.
-2. Add that label to both the classifier JSON-schema enum and Django's validated non-search choice list. Update the classifier instructions to define its scope and distinguish nearby intents. Keep `course_code` null for FAQs.
+2. Add the action to `ACTIONS` in the classifier and its approved Django reply. Update the semantic instructions to distinguish nearby intents. All other action fields must be null for FAQs.
 3. Update schema assertions and add exact-match, case/whitespace, paraphrase, nearby-unsupported, mixed-courtesy, and provider-failure regression tests. Exact matches must still bypass the provider.
 4. Optionally update starter suggestions in `Assistant.jsx`; adding a FAQ does not require changing the React API contract.
 5. Run the checks below, then verify paraphrases against the configured live model. Mocked outputs verify routing and validation, not semantic accuracy of a live model.
@@ -134,7 +148,7 @@ The logger `assistant.classifier` records fixed outcome categories and, for HTTP
 
 A prior Groq integration issue was that Django still selected OpenAI while only the Groq key was configured. The corrected adapter also sets `User-Agent: StudyCircle-FAQ/1.0`; a live 403 cleared with that application header. Retain the provider-specific request/parser rather than merely replacing the URL.
 
-Classifier failures become `service_unavailable` internally and a controlled 200 `reply`, distinct from a valid `unsupported_app` or `off_topic` classification. The UI displays that reply as a normal assistant bubble; it does not automatically retry it. Send the question again later. Network failures, frontend timeouts, authentication errors, and other non-success API responses instead show the panel error and **Retry reply**. Local greetings, exact FAQs, and explicit search commands do not need the model; search still needs the database and eligibility.
+Classifier failures become `service_unavailable` internally and a controlled 200 `reply`, distinct from a valid `unsupported_app` or `off_topic` classification. The UI displays that reply as a normal assistant bubble; it does not automatically retry it. Send the question again later. Network failures, frontend timeouts, authentication errors, and other non-success API responses instead show the panel error and **Retry reply**. Exact FAQs, course identifiers and explicit search commands bypass the model. Greetings and other natural language normally reach it first, with deterministic fallback during an outage; search still needs the database and eligibility.
 
 ## Verification record and repeatable checklist
 
@@ -167,9 +181,27 @@ Backend tests use the separate test database. Do not apply migrations, reset pro
 - [ ] Desktop/light/dark: drawer, dimmed backdrop, icon header, welcome and suggestions. Suggestions disappear after first message.
 - [ ] Mobile/light/dark: full-screen drawer; keyboard leaves composer visible; transcript scrolls independently. Tab/Shift+Tab stay inside; Escape/close returns launcher focus.
 - [ ] Enter sends once; Shift+Enter inserts a line; pending input cannot double-submit. Scroll up while a reply arrives; position remains and Jump to latest works.
-- [ ] Run the example questions above, including both local exact FAQs and live-model paraphrases. An availability follow-up includes the course code in a complete request.
+- [ ] Run the example questions above, including both local exact FAQs and live-model paraphrases. Check follow-ups using the offered choices and time preferences, and confirm dismissal makes a later number unable to select an old course.
 - [ ] With controlled test sessions, verify available/full/already-booked/no-match cases and expired booking windows. Compare against Find a Tutor, accounting for its possible disabled full-group cards. Book there, then confirm My Bookings.
 - [ ] Revoke test-student university eligibility and verify search is denied while authenticated FAQs remain available.
 - [ ] Run mocked provider-failure tests. Separately simulate a frontend network failure in a disposable browser test and confirm retry does not duplicate the student bubble.
 
-No conversation memory across requests, booking actions, persistent chat history, or generated free-form answers are implemented in this version.
+Only the bounded search context carries across requests. Booking actions, persistent chat history, and generated free-form answers are not implemented.
+
+## Semantic routing regression checks
+
+Run `pipenv run python manage.py test assistant --noinput` from `backend/`. Tests cover action validation, last-question context, retained timezone/time bounds, changed subjects, full-name replies, and stale selections after dismissal. Provider failures are mocked; these tests establish Django behavior, not model accuracy.
+
+For an opt-in real-provider check in PowerShell, using the existing private Groq settings:
+
+```powershell
+$env:STUDYCIRCLE_LIVE_ASSISTANT = "1"
+pipenv run python manage.py test assistant.tests_actions.LiveGroqActionsTests --noinput
+Remove-Item Env:STUDYCIRCLE_LIVE_ASSISTANT
+```
+
+This test sends seven synthetic paraphrases and public sample course names, without accessing account data. The live check passed for withdrawal versus time refinement, candidate selection, tutor application guidance, and subject rating lookup. These are agent-run provider checks, not user-confirmed browser checks; model classifications may vary. Full browser verification of the updated conversation is pending.
+
+The named-subject regression suite is `assistant.tests_subjects`; its opt-in `LiveSubjectReproductionTests` also uses the separate test database. It records only structured actions, synthetic fixture course IDs, applied course filters, and final result course IDs. Before the fix, both reported tutor requests produced `start_search` with a null subject and returned mixed Chemistry/Python rows. After the fix, live Groq extracted Python and Finance, applied only their resolved course IDs, and used `browse_sessions` for the explicit cross-subject request. Both unseen named-subject paraphrases and the two-Python-course choice case passed. An extended live run encountered HTTP 429 rate limiting; a later single-request check passed for missing Finance replacing previous Python choices, returning no sessions. These paths also have deterministic queryset-ID assertions. No development records were populated or changed.
+
+The follow-up conversation regressions are in `assistant.tests_conversations`. `pipenv run python manage.py test assistant --noinput` passed 68 tests with 7 opt-in live tests skipped (75 discovered). They cover the Finance full-name reply without a loop, Chemistry today across the UTC/New York date boundary, course-choice date retention, ambiguous time versus dismissal, actual filtered course IDs, and broad browsing during an outage. The three opt-in `LiveConversationIntentTests` passed separately against configured Groq with five synthetic requests: Finance, Chemistry today, ambiguous time, a same-day preference, and postponing the search. This verifies model actions alongside the deterministic database tests; a fresh browser replay of these conversations remains pending. No migration is needed.

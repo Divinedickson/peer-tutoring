@@ -43,8 +43,28 @@ export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), au
         const unknown = data.context?.unknown_course
         if (awaiting !== undefined && typeof awaiting !== 'boolean') throw new Error('Invalid clarification state.')
         if (unknown !== undefined && (typeof unknown !== 'string' || unknown.length > 100)) throw new Error('Invalid course name.')
+        const search = {}
+        for (const field of ['time_from', 'time_until']) {
+          const value = data.context?.[field]
+          if (value !== undefined) {
+            if (typeof value !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error('Invalid time preference.')
+            search[field] = value
+          }
+        }
+        if (data.context?.last_question !== undefined) {
+          if (typeof data.context.last_question !== 'string' || data.context.last_question.length > 400) throw new Error('Invalid question context.')
+          search.last_question = data.context.last_question
+        }
+        if (data.context?.search_active !== undefined) {
+          if (typeof data.context.search_active !== 'boolean') throw new Error('Invalid search state.')
+          search.search_active = data.context.search_active
+        }
+        if (data.context?.broad_search !== undefined) {
+          if (typeof data.context.broad_search !== 'boolean') throw new Error('Invalid search scope.')
+          search.broad_search = data.context.broad_search
+        }
         return { reply: data.reply, context: { candidate_course_ids: ids || [], timezone: context.timezone, ...(date ? { date } : {}),
-          ...(awaiting ? { awaiting_course_name: true } : {}), ...(unknown ? { unknown_course: unknown } : {}) } }
+          ...(awaiting ? { awaiting_course_name: true } : {}), ...(unknown ? { unknown_course: unknown } : {}), ...search } }
       } catch (error) {
         if (error instanceof AssistantRequestError) throw error
         if (error.code === 'expired') throw new AssistantRequestError('Please sign in again to ask the Assistant.', { cause: error })

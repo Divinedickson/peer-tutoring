@@ -12,6 +12,12 @@ from tutoring.models import Course
 from datetime import datetime, timezone as utc_timezone
 
 
+def model_action(action="start_search", course_code=None, **fields):
+    return {"action": action, "course_code": course_code, "candidate_index": None,
+            "date": None, "time_from": None, "time_until": None, **fields}
+
+
+@override_settings(ASSISTANT_PROVIDER="groq", GROQ_API_KEY="")
 class SessionSearchTests(TutoringFixture):
     def setUp(self):
         super().setUp()
@@ -31,7 +37,7 @@ class SessionSearchTests(TutoringFixture):
     def search(self, message="Find sessions for TEST101"):
         return self.api.post("/api/assistant/chat/", {"message": message}, format="json")
 
-    @patch("assistant.views.classify_question")
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_available_session_uses_live_data_without_model_or_private_fields(self, classifier):
         response = self.search()
         self.assertEqual(response.status_code, 200)
@@ -89,10 +95,10 @@ class SessionSearchTests(TutoringFixture):
     def test_natural_search_and_faq_routing(self, transport):
         def respond(choice, code=None):
             transport.return_value = io.BytesIO(json.dumps({"choices": [{
-                "finish_reason": "stop", "message": {"content": json.dumps({"choice": choice, "course_code": code})},
+                "finish_reason": "stop", "message": {"content": json.dumps(model_action(choice, code))},
             }]}).encode())
 
-        respond("search_sessions", "test101")
+        respond("start_search", "test101")
         response = self.search("Any tutoring available for TEST101?")
         self.assertEqual(response.status_code, 200)
         self.assertIn("TEST101", response.data["reply"])
@@ -103,12 +109,12 @@ class SessionSearchTests(TutoringFixture):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data["reply"].startswith("Open Find a Tutor and search"))
 
-        respond("search_sessions")
+        respond("browse_sessions")
         response = self.search("Any tutoring available?")
         self.assertIn("Starts:", response.data["reply"])
 
         self.api.credentials()
-        respond("search_sessions", "TEST101")
+        respond("start_search", "TEST101")
         self.assertEqual(self.search("Any tutoring available for TEST101?").status_code, 401)
 
     @override_settings(ASSISTANT_PROVIDER="groq", GROQ_API_KEY="test-placeholder", ASSISTANT_MODEL="openai/gpt-oss-20b")
@@ -116,21 +122,21 @@ class SessionSearchTests(TutoringFixture):
     def test_invalid_or_invented_course_code_never_searches(self, transport):
         for code in ("OTHER123", "TEST101; DROP TABLE", "T" * 100, 123, [], ""):
             transport.return_value = io.BytesIO(json.dumps({"choices": [{
-                "finish_reason": "stop", "message": {"content": json.dumps({"choice": "search_sessions", "course_code": code})},
+                "finish_reason": "stop", "message": {"content": json.dumps(model_action(course_code=code))},
             }]}).encode())
             with patch("assistant.views.sessions_for_viewer") as query:
                 response = self.search("Any tutoring available for TEST101?")
                 self.assertEqual(response.data["reply"], SERVICE_REPLY)
                 query.assert_not_called()
 
-    @patch("assistant.views.classify_question")
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_courtesy_prefix_keeps_live_search(self, classifier):
         response = self.search("Thanks! Find sessions for TEST101")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Starts:", response.data["reply"])
-        classifier.assert_not_called()
+        classifier.assert_called()
 
-    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider must not be called"))
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_broad_two_message_exchange_and_no_availability(self, classifier):
         for message in ("Find tutoring sessions", "any course please", "any course, please", "show me what's available"):
             response = self.search(message)
@@ -139,9 +145,9 @@ class SessionSearchTests(TutoringFixture):
             self.assertIn("course name or code", response.data["reply"])
         Booking.objects.create(student=self.other, session=self.row)
         self.assertIn("No available sessions", self.search("any course please").data["reply"])
-        classifier.assert_not_called()
+        classifier.assert_called()
 
-    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_broad_phrasing_normalization_and_accidental_slash(self, classifier):
         for message in ("what are available tutoring sessions/",
                         "What are available tutoring sessions?",
@@ -158,9 +164,9 @@ class SessionSearchTests(TutoringFixture):
         response = self.search("what are available tutoring sessions/")
         self.assertEqual(response.status_code, 200)
         self.assertIn("No available sessions match your search.", response.data["reply"])
-        classifier.assert_not_called()
+        classifier.assert_called()
 
-    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_broad_variations_preserve_course_date_and_booking_guidance(self, classifier):
         self.assertIn("TEST101", self.search("Show me available tutoring sessions for TEST101/").data["reply"])
         self.assertIn("full course name", self.search("Show me available tutoring sessions for OTHER999/").data["reply"])
@@ -174,9 +180,9 @@ class SessionSearchTests(TutoringFixture):
         self.membership.email_verified = False
         self.membership.save()
         self.assertEqual(self.search("what are available tutoring sessions/").status_code, 403)
-        classifier.assert_not_called()
+        classifier.assert_called()
 
-    @patch("assistant.views.classify_question")
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_python_second_course_tomorrow_in_student_timezone(self, classifier):
         first = Course.objects.create(code="PY101", title="Introduction to Programming with Python")
         second = Course.objects.create(code="PY201", title="Data Structures and Algorithms with Python")
@@ -204,9 +210,9 @@ class SessionSearchTests(TutoringFixture):
             response = self.api.post("/api/assistant/chat/", {"message": "the second one, tomorrow",
                 "context": {"candidate_course_ids": [first.pk, second.pk], "timezone": "America/New_York"}}, format="json")
             self.assertIn("No available sessions", response.data["reply"])
-        classifier.assert_not_called()
+        classifier.assert_called()
 
-    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider must not be called"))
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_python_dismissal_then_number_does_not_reuse_choices(self, classifier):
         first = Course.objects.create(code="PY101", title="Python fundamentals")
         second = Course.objects.create(code="PY201", title="Python structures")
@@ -228,7 +234,7 @@ class SessionSearchTests(TutoringFixture):
         self.assertEqual(response.data["context"]["candidate_course_ids"], [])
         self.assertNotIn("last list", response.data["reply"])
         self.assertNotIn("Python", response.data["reply"])
-        classifier.assert_not_called()
+        classifier.assert_called()
 
     def test_invalid_selections_timezone_and_dates(self):
         for context in ({"candidate_course_ids": [-1]}, {"candidate_course_ids": [True]},
@@ -244,7 +250,7 @@ class SessionSearchTests(TutoringFixture):
             "context": {"candidate_course_ids": [self.course.pk]}}, format="json")
         self.assertIn("no longer available", response.data["reply"])
 
-    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_broad_results_are_soonest_three_across_courses(self, classifier):
         other_course = Course.objects.create(code="MATH101", title="Mathematics")
         self.application(course=other_course, status="approved")
@@ -257,7 +263,7 @@ class SessionSearchTests(TutoringFixture):
         self.assertEqual(reply.count("Starts:"), 3)
         self.assertLess(reply.index("TEST101"), reply.index("MATH101"))
         self.assertNotIn((self.start + timedelta(hours=3)).strftime("%Y-%m-%d %H:%M"), reply)
-        classifier.assert_not_called()
+        classifier.assert_called()
 
     @override_settings(ASSISTANT_PROVIDER="groq", GROQ_API_KEY="test-placeholder", ASSISTANT_MODEL="openai/gpt-oss-20b")
     @patch("assistant.classifier.urlopen")
@@ -265,7 +271,7 @@ class SessionSearchTests(TutoringFixture):
         Course.objects.create(code="PY101", title="Python fundamentals")
         Course.objects.create(code="PY201", title="Python structures")
         transport.return_value = io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
-            "message": {"content": json.dumps({"choice": "search_sessions", "course_code": "Python"})}}]}).encode())
+            "message": {"content": json.dumps(model_action(course_code="Python"))}}]}).encode())
         response = self.search("Could someone help me with Python?")
         self.assertIn("Which course", response.data["reply"])
         self.assertEqual(len(response.data["context"]["candidate_course_ids"]), 2)
@@ -275,11 +281,11 @@ class SessionSearchTests(TutoringFixture):
     def test_contextual_paraphrase_selects_catalog_candidate_and_retains_search(self, transport):
         other = Course.objects.create(code="PY101", title="Python basics")
         def decision(**fields):
-            value = {"choice": "search_sessions", "course_code": None, "candidate_index": None, "date": None, **fields}
+            value = model_action(**fields)
             transport.return_value = io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
                 "message": {"content": json.dumps(value)}}]}).encode())
         context = {"candidate_course_ids": [other.pk, self.course.pk], "timezone": "UTC"}
-        decision(candidate_index=2, date=self.start.date().isoformat())
+        decision(action="select_course", candidate_index=2, date=self.start.date().isoformat())
         response = self.api.post("/api/assistant/chat/", {"message": "I'd prefer the latter option next day", "context": context}, format="json")
         self.assertIn("TEST101", response.data["reply"])
         self.assertEqual(response.data["context"]["candidate_course_ids"], [self.course.pk])
@@ -288,7 +294,7 @@ class SessionSearchTests(TutoringFixture):
         self.assertIn("Python basics", prompt)
         self.assertNotIn(self.user.email, prompt)
         self.assertIn('"timezone": "UTC"', prompt)
-        decision(choice="clarify")
+        decision(action="clarify")
         clarified = self.api.post("/api/assistant/chat/", {"message": "maybe that one", "context": context}, format="json")
         self.assertEqual(clarified.data["reply"].count("?"), 1)
         self.assertEqual(clarified.data["context"]["candidate_course_ids"], context["candidate_course_ids"])
@@ -300,7 +306,7 @@ class SessionSearchTests(TutoringFixture):
                                ({"candidate_index": True}, "candidate_index"),
                                ({"date": "2027-02-30"}, "date"),
                                ({"course_code": "INVENTED101"}, "ungrounded_course")):
-            value = {"choice": "search_sessions", "course_code": None, "candidate_index": None, "date": None, **fields}
+            value = model_action(**fields)
             transport.return_value = io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
                 "message": {"content": json.dumps(value)}}]}).encode())
             with self.assertLogs("assistant.classifier", level="WARNING") as logs:
@@ -337,7 +343,7 @@ class SessionSearchTests(TutoringFixture):
         Booking.objects.create(student=self.other, session=self.row)
         self.assertIn("different course or date", self.search().data["reply"])
 
-    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_learning_subjects_replace_choices_and_keep_short_selections(self, classifier):
         first = Course.objects.create(code="PY101", title="Introduction to Programming with Python")
         second = Course.objects.create(code="PY201", title="Data Structures with Python")
@@ -359,9 +365,9 @@ class SessionSearchTests(TutoringFixture):
             self.assertEqual(replacement.data["context"]["candidate_course_ids"], [biology.pk])
             guidance = self.api.post("/api/assistant/chat/", {"message": "Can I be a tutor?", "context": context}, format="json")
             self.assertEqual(guidance.data["reply"], APPROVED_REPLIES["become_tutor"])
-        classifier.assert_not_called()
+        classifier.assert_called()
 
-    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_full_course_name_exchange_and_dismissals(self, classifier):
         def ask(message, context):
             return self.api.post("/api/assistant/chat/", {"message": message, "context": context}, format="json").data
@@ -391,9 +397,9 @@ class SessionSearchTests(TutoringFixture):
             cleared = ask("no never mind thanks", choices["context"])
             self.assertEqual(cleared["context"]["candidate_course_ids"], [])
         self.assertEqual(self.search("Can I be a tutor?").data["reply"], APPROVED_REPLIES["become_tutor"])
-        classifier.assert_not_called()
+        classifier.assert_called()
 
-    @patch("assistant.views.classify_question", side_effect=AssertionError("Provider unavailable"))
+    @patch("assistant.views.classify_question", return_value="service_unavailable")
     def test_rating_lookup_uses_subject_history_not_availability(self, classifier):
         self.course.title = "Biology I"
         self.course.save()
@@ -424,14 +430,13 @@ class SessionSearchTests(TutoringFixture):
         from tutoring.models import TutorCourseApproval
         TutorCourseApproval.objects.filter(user=self.user, course=self.course).update(status="rejected")
         self.assertIn("aren't enough recorded ratings", self.search(question).data["reply"])
-        classifier.assert_not_called()
+        classifier.assert_called()
 
     @override_settings(ASSISTANT_PROVIDER="groq", GROQ_API_KEY="test-placeholder", ASSISTANT_MODEL="openai/gpt-oss-20b")
     @patch("assistant.classifier.urlopen")
     def test_model_rating_intent_uses_live_catalog(self, transport):
         transport.return_value = io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
-            "message": {"content": json.dumps({"choice": "rank_tutors", "course_code": "Biology",
-                "candidate_index": None, "date": None})}}]}).encode())
+            "message": {"content": json.dumps(model_action("rank_tutors", "Biology"))}}]}).encode())
         Course.objects.create(code="BIO101", title="Biology")
         reply = self.search("Which Biology tutor has the best reviews?").data["reply"]
         self.assertIn("aren't enough recorded ratings", reply)

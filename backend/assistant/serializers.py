@@ -15,6 +15,19 @@ class SearchContextSerializer(serializers.Serializer):
     date = serializers.DateField(required=False, allow_null=True)
     awaiting_course_name = serializers.BooleanField(default=False)
     unknown_course = serializers.CharField(max_length=100, required=False)
+    last_question = serializers.CharField(max_length=400, required=False)
+    search_active = serializers.BooleanField(required=False)
+    broad_search = serializers.BooleanField(default=False)
+    time_from = serializers.RegexField(r"^(?:[01]\d|2[0-3]):[0-5]\d$", required=False)
+    time_until = serializers.RegexField(r"^(?:[01]\d|2[0-3]):[0-5]\d$", required=False)
+
+    def validate(self, data):
+        lower, upper = data.get("time_from"), data.get("time_until")
+        if (lower or upper) and not data.get("date"):
+            raise serializers.ValidationError("A time preference needs a date.")
+        if lower and upper and lower >= upper:
+            raise serializers.ValidationError("Choose an end time after the start time.")
+        return data
 
     def validate_date(self, value):
         if value is not None and value.year == 9999:
