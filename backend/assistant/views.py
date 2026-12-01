@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from .serializers import ChatSerializer
 from .classifier import classify_question
 
-SERVICE_REPLY = "The assistant service is temporarily unavailable. Please try again shortly. You can also open Find a Tutor to browse sessions."
+SERVICE_REPLY = "I couldn't interpret that request right now. Open Find a Tutor to browse, or try Find sessions for followed by a course name or code."
 APPROVED_REPLIES = {
     "greeting": "Hi! I can help you find tutoring sessions, learn how to book, or learn how to become a tutor.",
     "thanks": "You're welcome! Let me know if you need help finding sessions, booking, or applying to become a tutor.",
@@ -57,13 +57,15 @@ class ChatView(APIView):
         message = serializer.validated_data["message"]
         self.context = serializer.validated_data.get("context", {})
         self.zone = ZoneInfo(self.context.get("timezone", "UTC"))
-        self.day = None
+        self.day = self.context.get("date")
+        if self.day and self.day < timezone.now().astimezone(self.zone).date():
+            self.day = None
         # Only complete social messages are handled locally. A question is never
         # discarded just because it starts with a greeting or thanks.
         social = re.fullmatch(r"(hi|hello|hey|thanks|thank\s+you)[\s!.,?]*", message, re.IGNORECASE)
         if social:
             label = "thanks" if social.group(1).casefold().startswith("thank") else "greeting"
-            return Response({"reply": APPROVED_REPLIES[label]})
+            return self.reply(APPROVED_REPLIES[label])
         # Strip punctuated courtesy prefixes so canonical questions/commands
         # still work without a provider call, including during an outage.
         message = re.sub(r"^(?:(?:hi|hello|hey|thanks|thank\s+you)[!.,]+\s*)+", "", message, flags=re.IGNORECASE)
@@ -97,8 +99,15 @@ class ChatView(APIView):
             index = words.get(ordinal[1].lower()) or int(ordinal[1])
             ids = self.context.get("candidate_course_ids", [])
             if not 1 <= index <= len(ids):
-                return Response({"reply": "Please choose a course from the last list, or search by course name or code."})
+                return self.reply("Which course would you like? Choose from the last list or give a course name or code.")
             return self.search_sessions(request, course_id=ids[index - 1])
+        if self.day and not message.strip(" .!?,;/"):
+            ids = self.context.get("candidate_course_ids", [])
+            if len(ids) == 1:
+                return self.search_sessions(request, course_id=ids[0])
+            if ids:
+                return self.reply("Which of the listed courses would you like on that date?")
+            return self.search_sessions(request)
         tutor = re.fullmatch(r"find (?:me )?(?:a |an )?(.+?) tutor[.!?]*", message, re.IGNORECASE)
         if tutor:
             return self.search_sessions(request, tutor[1].strip())
@@ -107,22 +116,44 @@ class ChatView(APIView):
             return self.search_sessions(request, search.group(1).strip())
         choice = EXACT_QUESTIONS.get(message.casefold())
         if choice is None:
-            choice = classify_question(message)
+            ids = self.context.get("candidate_course_ids", [])
+            courses = self.active_courses().in_bulk(ids) if ids else {}
+            context = {"timezone": str(self.zone), "today": timezone.now().astimezone(self.zone).date().isoformat(),
+                "date": self.day.isoformat() if self.day else None,
+                "candidates": [{"code": courses[pk].code, "title": courses[pk].title} if pk in courses else None for pk in ids]}
+            choice = classify_question(message, context=context)
         if isinstance(choice, dict) and choice.get("choice") == "search_sessions":
-            if choice["course_code"] is None:
-                return Response({"reply": "Which course would you like tutoring for? Please provide its course code."})
+            if choice.get("date"):
+                self.day = datetime.strptime(choice["date"], "%Y-%m-%d").date()
+            if choice.get("candidate_index") is not None:
+                return self.search_sessions(request, course_id=self.context["candidate_course_ids"][choice["candidate_index"] - 1])
             return self.search_sessions(request, choice["course_code"])
+        if choice == "clarify":
+            return self.reply("Which of the listed courses would you like to search?" if self.context.get("candidate_course_ids")
+                else "Would you like to find a session, learn how to book, or apply to become a tutor?")
         reply = APPROVED_REPLIES.get(choice, SERVICE_REPLY)
-        return Response({"reply": reply})
+        return self.reply(reply)
+
+    def reply(self, text, ids=None):
+        data = {"reply": text}
+        if "context" in self.request.data or ids is not None:
+            data["context"] = {"candidate_course_ids": self.context.get("candidate_course_ids", []) if ids is None else ids,
+                               "timezone": str(self.zone)}
+            if self.day:
+                data["context"]["date"] = self.day.isoformat()
+        return Response(data)
+
+    def active_courses(self):
+        return Course.objects.filter(is_active=True).filter(Q(university__isnull=True) | Q(university__is_active=True))
 
     def search_sessions(self, request, term=None, course_id=None):
         if not UniversityEligible().has_permission(request, self):
             return Response({"reply": UniversityEligible.message}, status=403,
                             headers={"Cache-Control": "no-store"})
-        courses = Course.objects.filter(is_active=True).filter(Q(university__isnull=True) | Q(university__is_active=True))
+        courses = self.active_courses()
         if course_id is not None:
             if not courses.filter(pk=course_id).exists():
-                return Response({"reply": "That course is no longer available. Please search again."})
+                return self.reply("That course is no longer available. Which course would you like to search instead?", ids=[])
         elif term:
             matches = courses.filter(Q(code__iexact=term) | Q(title__icontains=term)).order_by("code", "pk")
             exact = matches.filter(code__iexact=term)
@@ -130,9 +161,9 @@ class ChatView(APIView):
             if len(matches) > 10:
                 return Response({"reply": "Several courses match. Please narrow your search by course name or code."})
             if len(matches) > 1:
-                return Response({"reply": "Which course would you like?\n\n" + "\n".join(
+                return self.reply("Which course would you like?\n\n" + "\n".join(
                     f"{index}. {course.code} - {course.title}" for index, course in enumerate(matches, 1)),
-                    "context": {"candidate_course_ids": [course.pk for course in matches], "timezone": str(self.zone)}})
+                    ids=[course.pk for course in matches])
             if matches:
                 course_id = matches[0].pk
         sessions = sessions_for_viewer(request.user).filter(
@@ -154,7 +185,7 @@ class ChatView(APIView):
             f"Starts: {row.start_at.astimezone(self.zone).strftime('%Y-%m-%d %H:%M %Z')} ({self.zone})"
             for row in sessions
         ]
-        reply = ("\n\n".join(lines) if lines else "No available sessions match your search.")
-        return Response({"reply": reply + "\n\nOpen Find a Tutor to book. Availability may change. Narrow your search by course name or code."},
-                        headers={"Cache-Control": "no-store"})
+        reply = ("\n\n".join(lines) if lines else "No available sessions match your search. Try a different course or date.")
+        ids = ([course_id] if course_id is not None else []) if "context" in request.data else None
+        return self.reply(reply + "\n\nOpen Find a Tutor to book. Availability may change. Narrow your search by course name or code.", ids=ids)
 

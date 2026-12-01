@@ -124,7 +124,7 @@ class ModelMatchingTests(SimpleTestCase):
         self.assertEqual(payload["model"], "test-model")
         self.assertFalse(payload["store"])
         self.assertEqual(payload["text"]["format"]["schema"]["properties"]["choice"]["enum"],
-                         ["become_tutor", "book_session", "search_sessions", "unsupported_app", "off_topic"])
+                         ["become_tutor", "book_session", "search_sessions", "unsupported_app", "off_topic", "clarify"])
         self.assertEqual(transport.call_args.kwargs["timeout"], 8)
 
     @patch("assistant.classifier.urlopen")
@@ -195,7 +195,7 @@ class GroqMatchingTests(SimpleTestCase):
                 self.assertEqual(response.json(), {"reply": reply})
                 payload = json.loads(transport.call_args.args[0].data)
                 self.assertEqual(payload["response_format"]["json_schema"]["schema"]["properties"]["choice"]["enum"],
-                                 ["become_tutor", "book_session", "search_sessions", "unsupported_app", "off_topic"])
+                                 ["become_tutor", "book_session", "search_sessions", "unsupported_app", "off_topic", "clarify"])
 
     @patch("assistant.classifier.urlopen")
     def test_groq_contract_and_approved_reply(self, transport):

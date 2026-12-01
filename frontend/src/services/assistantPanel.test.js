@@ -109,6 +109,23 @@ test('drawer carries only ordered course candidates and timezone across a select
   assert.deepEqual(panel.getSnapshot().messages, [])
 })
 
+test('clarification and failure replies retain server context and a chosen date for the next turn', async () => {
+  const bodies = []
+  const api = createAssistantApi({ fetchImpl: async (_url, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response(JSON.stringify({ reply: 'Which course would you like?',
+      context: { candidate_course_ids: [11, 22], date: '2027-01-02' } }))
+  } })
+  const panel = createAssistantPanel(api)
+  panel.start(); panel.setQuestion('Help me choose'); await panel.send()
+  panel.setQuestion('the latter option'); await panel.send()
+  assert.deepEqual(bodies[1].context.candidate_course_ids, [11, 22])
+  assert.equal(bodies[1].context.date, '2027-01-02')
+  assert.equal(Object.hasOwn(bodies[1], 'messages'), false)
+  panel.stop()
+  assert.equal(panel.getSnapshot().context.date, undefined)
+})
+
 
 test('assistant permission and sign-in failures give next steps without raw response details', async () => {
   for (const [status, message] of [[401, /sign in again/], [403, /school details/], [429, /wait a moment/]]) {

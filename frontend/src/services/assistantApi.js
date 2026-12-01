@@ -37,7 +37,9 @@ export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), au
         if (!context) return data.reply
         const ids = data.context?.candidate_course_ids
         if (ids !== undefined && (!Array.isArray(ids) || ids.length > 10 || ids.some((id) => !Number.isSafeInteger(id) || id <= 0))) throw new Error('Invalid search context.')
-        return { reply: data.reply, context: { candidate_course_ids: ids || [], timezone: context.timezone } }
+        const date = data.context?.date
+        if (date !== undefined && (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))) throw new Error('Invalid search date.')
+        return { reply: data.reply, context: { candidate_course_ids: ids || [], timezone: context.timezone, ...(date ? { date } : {}) } }
       } catch (error) {
         if (error instanceof AssistantRequestError) throw error
         if (error.code === 'expired') throw new AssistantRequestError('Please sign in again to ask the Assistant.', { cause: error })

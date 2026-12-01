@@ -105,7 +105,7 @@ class SessionSearchTests(TutoringFixture):
 
         respond("search_sessions")
         response = self.search("Any tutoring available?")
-        self.assertIn("Which course", response.data["reply"])
+        self.assertIn("Starts:", response.data["reply"])
 
         self.api.credentials()
         respond("search_sessions", "TEST101")
@@ -210,7 +210,7 @@ class SessionSearchTests(TutoringFixture):
         for context in ({"candidate_course_ids": [-1]}, {"candidate_course_ids": [True]},
                         {"candidate_course_ids": ["1"]}, {"candidate_course_ids": [1, 1]}, {"timezone": "bad/zone"}):
             self.assertEqual(self.api.post("/api/assistant/chat/", {"message": "the second one", "context": context}, format="json").status_code, 400)
-        for ids, reply in (([], "Please choose"), ([999999], "no longer available")):
+        for ids, reply in (([], "Which course"), ([999999], "no longer available")):
             response = self.api.post("/api/assistant/chat/", {"message": "the first one", "context": {"candidate_course_ids": ids}}, format="json")
             self.assertIn(reply, response.data["reply"])
         self.assertIn("valid date", self.search("Find sessions for TEST101 2027-02-30").data["reply"])
@@ -245,3 +245,70 @@ class SessionSearchTests(TutoringFixture):
         response = self.search("Could someone help me with Python?")
         self.assertIn("Which course", response.data["reply"])
         self.assertEqual(len(response.data["context"]["candidate_course_ids"]), 2)
+
+    @override_settings(ASSISTANT_PROVIDER="groq", GROQ_API_KEY="test-placeholder", ASSISTANT_MODEL="openai/gpt-oss-20b")
+    @patch("assistant.classifier.urlopen")
+    def test_contextual_paraphrase_selects_catalog_candidate_and_retains_search(self, transport):
+        other = Course.objects.create(code="PY101", title="Python basics")
+        def decision(**fields):
+            value = {"choice": "search_sessions", "course_code": None, "candidate_index": None, "date": None, **fields}
+            transport.return_value = io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
+                "message": {"content": json.dumps(value)}}]}).encode())
+        context = {"candidate_course_ids": [other.pk, self.course.pk], "timezone": "UTC"}
+        decision(candidate_index=2, date=self.start.date().isoformat())
+        response = self.api.post("/api/assistant/chat/", {"message": "I'd prefer the latter option next day", "context": context}, format="json")
+        self.assertIn("TEST101", response.data["reply"])
+        self.assertEqual(response.data["context"]["candidate_course_ids"], [self.course.pk])
+        self.assertEqual(response.data["context"]["date"], self.start.date().isoformat())
+        prompt = json.loads(transport.call_args.args[0].data)["messages"][0]["content"]
+        self.assertIn("Python basics", prompt)
+        self.assertNotIn(self.user.email, prompt)
+        self.assertIn('"timezone": "UTC"', prompt)
+        decision(choice="clarify")
+        clarified = self.api.post("/api/assistant/chat/", {"message": "maybe that one", "context": context}, format="json")
+        self.assertEqual(clarified.data["reply"].count("?"), 1)
+        self.assertEqual(clarified.data["context"]["candidate_course_ids"], context["candidate_course_ids"])
+
+    @override_settings(ASSISTANT_PROVIDER="groq", GROQ_API_KEY="test-placeholder", ASSISTANT_MODEL="openai/gpt-oss-20b")
+    @patch("assistant.classifier.urlopen")
+    def test_invalid_model_selection_and_date_have_safe_diagnostics(self, transport):
+        for fields, reason in (({"candidate_index": 9}, "candidate_index"),
+                               ({"candidate_index": True}, "candidate_index"),
+                               ({"date": "2027-02-30"}, "date"),
+                               ({"course_code": "INVENTED101"}, "ungrounded_course")):
+            value = {"choice": "search_sessions", "course_code": None, "candidate_index": None, "date": None, **fields}
+            transport.return_value = io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
+                "message": {"content": json.dumps(value)}}]}).encode())
+            with self.assertLogs("assistant.classifier", level="WARNING") as logs:
+                response = self.api.post("/api/assistant/chat/", {"message": "private-question-marker", "context": {
+                    "candidate_course_ids": [self.course.pk], "timezone": "UTC"}}, format="json")
+            self.assertEqual(response.data["reply"], SERVICE_REPLY)
+            self.assertEqual(response.data["context"]["candidate_course_ids"], [self.course.pk])
+            self.assertIn("reason=" + reason, " ".join(logs.output))
+            self.assertNotIn("private-question-marker", " ".join(logs.output))
+            self.assertNotIn("test-placeholder", " ".join(logs.output))
+
+    @override_settings(ASSISTANT_PROVIDER="groq", GROQ_API_KEY="test-placeholder", ASSISTANT_MODEL="openai/gpt-oss-20b")
+    @patch("assistant.classifier.urlopen")
+    def test_failure_categories_and_local_actions_still_work(self, transport):
+        from urllib.error import HTTPError
+        for error, category in ((TimeoutError(), "timeout"),
+                (HTTPError("https://example.invalid", 429, "private detail", {}, None), "provider_http_error")):
+            transport.side_effect = error
+            with self.assertLogs("assistant.classifier", level="WARNING") as logs:
+                response = self.search("Could you help me work out what to do?")
+            self.assertIn(category, " ".join(logs.output))
+            self.assertNotIn("private detail", " ".join(logs.output))
+            self.assertEqual(response.data["reply"], SERVICE_REPLY)
+            self.assertIn("Find a Tutor", response.data["reply"])
+            transport.reset_mock()
+            self.assertIn("TEST101", self.search("Find sessions for TEST101").data["reply"])
+            self.assertEqual(self.search("How do I book a tutoring session?").data["reply"], APPROVED_REPLIES["book_session"])
+            transport.assert_not_called()
+
+    def test_no_results_suggest_course_or_date_and_date_only_followup_uses_selected_course(self):
+        context = {"candidate_course_ids": [self.course.pk], "timezone": "UTC"}
+        response = self.api.post("/api/assistant/chat/", {"message": "tomorrow", "context": context}, format="json")
+        self.assertIn("TEST101", response.data["reply"])
+        Booking.objects.create(student=self.other, session=self.row)
+        self.assertIn("different course or date", self.search().data["reply"])
