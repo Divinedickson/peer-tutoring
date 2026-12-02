@@ -49,7 +49,7 @@ class SharedCourseTests(TutoringFixture):
         self.assertIn("Physics I", search.data["reply"])
         booked = self.api.post(reverse("tutoring:bookings"), {"session": session_id}, format="json")
         self.assertEqual(booked.status_code, 201, booked.data)
-        self.assertIn("meeting_url", booked.data)
+        self.assertNotIn("meeting_url", booked.data)
         # School verification remains required, even for a shared course.
         UniversityEmailDomain.objects.filter(university=self.university).update(is_active=False)
         self.assertNotIn(session_id, [s["id"] for s in self.api.get(reverse("tutoring:sessions")).data])

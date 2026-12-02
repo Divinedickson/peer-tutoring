@@ -70,8 +70,8 @@ class BookingTests(TutoringFixture):
         self.assertEqual(row.status, "confirmed")
         self.assertIsNone(row.cancelled_at)
         self.assertNotEqual(self.membership.university_id, self.tutor_membership.university_id)
-        self.assertEqual(set(response.data), PUBLIC_BOOKING_FIELDS | {"meeting_url"})
-        self.assertEqual(response.data["meeting_url"], self.target.meeting_url)
+        self.assertEqual(set(response.data), PUBLIC_BOOKING_FIELDS)
+        self.assertNotIn("meeting_url", response.data)
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertNotIn("@", response.data["tutor_name"])
         self.assertEqual(self.api.get(self.mine).data, [response.data])
@@ -168,7 +168,7 @@ class BookingTests(TutoringFixture):
         self.authenticate(self.tutor)
         mine = self.api.get(reverse("tutoring:sessions-mine"))
         self.assertEqual([row["id"] for row in mine.data], [self.target.pk])
-        self.assertIn("meeting_url", mine.data[0])
+        self.assertNotIn("meeting_url", mine.data[0])
 
     def test_confirmed_booking_conflicts_and_exact_15_minute_gaps_both_directions(self):
         self.assertEqual(self.book().status_code, 201)

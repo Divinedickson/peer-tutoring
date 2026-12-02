@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import TutorRating from './TutorRating.jsx'
 import SessionSeats from './SessionSeats.jsx'
+import SessionHeading from './SessionHeading.jsx'
 import { isGroupFull } from '../utils/sessionSeats.js'
 import AppLink from './AppLink.jsx'
 import { authClient } from '../services/authClient.js'
 import { createSessionBrowser } from '../services/sessionBrowser.js'
 import { formatLiveSessionTime } from '../utils/liveSessionTime.js'
-import { filterLiveSessions, groupSessionsByTutor } from '../utils/liveTutors.js'
+import { filterLiveSessions } from '../utils/liveTutors.js'
 import SubjectHero from './SubjectHero.jsx'
 import TutorSearch from './TutorSearch.jsx'
 import './TutorResults.css'
@@ -69,27 +70,21 @@ export default function AvailableSessions({ auth, signInHref, onSignIn, myBookin
 export function SessionAvailability({ sessions, grouped, query = '', timeZone, busy, signinRequired, confirmed, pendingSession, onBook }) {
   const visibleSessions = grouped ? filterLiveSessions(sessions, query) : sessions
   if (grouped && sessions.length > 0 && visibleSessions.length === 0) return <div className="student-account-card"><p role="status">No tutors match "{query.trim()}". Try a different tutor name, course title, or course code, or clear the search.</p></div>
-  function sessionCard(session, nested = false) {
-    const Heading = nested ? 'h3' : 'h2'
+  function sessionCard(session) {
     const full = isGroupFull(session)
-    return <article className={nested ? 'live-session-card live-tutor-session' : 'student-account-card live-session-card'} key={session.id} aria-labelledby={`live-session-${session.id}`}>
+    return <article className="student-account-card live-session-card" key={session.id} data-status="scheduled" data-full={full || undefined} aria-labelledby={`live-session-${session.id}`}>
       <p className="booking-eyebrow">{session.course_code}{session.university_name ? ` - ${session.university_name}` : ''}</p>
-      <Heading id={`live-session-${session.id}`}>{session.topic}</Heading>
-      <p className="live-session-course">{session.course_title}</p>
+      <SessionHeading session={session} id={`live-session-${session.id}`} />
       <p className="live-session-tutor">Tutor <strong>{session.tutor_name}</strong></p>
+      {grouped && <TutorRating average={session.tutor_rating_average} count={session.tutor_rating_count} />}
       <dl><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
         <div><dt>Starts ({timeZone})</dt><dd><time dateTime={session.start_at}>{formatLiveSessionTime(session.start_at, timeZone)}</time></dd></div>
         <div><dt>Ends ({timeZone})</dt><dd><time dateTime={session.end_at}>{formatLiveSessionTime(session.end_at, timeZone)}</time></dd></div></dl>
       <SessionSeats session={session} />
-      <button className="application-primary" type="button" disabled={busy || signinRequired || full || Boolean(confirmed[session.id])} onClick={() => onBook(session.id)} aria-label={confirmed[session.id] ? `Booked ${session.topic}` : full ? `Full: ${session.topic}` : `Book ${session.topic}`}>
+      <button className="application-primary session-book-action" type="button" disabled={busy || signinRequired || full || Boolean(confirmed[session.id])} onClick={() => onBook(session.id)} aria-label={confirmed[session.id] ? `Booked ${session.topic}` : full ? `Full: ${session.topic}` : `Book ${session.topic}`}>
         {pendingSession === session.id ? 'Booking...' : confirmed[session.id] ? 'Booked' : full ? 'Full' : 'Book session'}
       </button>
     </article>
   }
-  return <div className={grouped ? 'tutor-card-grid' : 'live-session-list'} aria-busy={busy}>{grouped ? groupSessionsByTutor(visibleSessions).map((tutor) => <section key={tutor.id} className="student-account-card live-tutor-card" aria-labelledby={`live-tutor-${tutor.id}`}>
-    <h2 id={`live-tutor-${tutor.id}`}>{tutor.name}</h2>
-    <TutorRating average={tutor.ratingAverage} count={tutor.ratingCount} />
-    <ul className="live-tutor-courses" aria-label="Courses with available sessions">{tutor.courses.map((course) => <li key={course.id}>{course.code} - {course.title} {course.university ? `(${course.university})` : ''}</li>)}</ul>
-    {tutor.sessions.map((session) => sessionCard(session, true))}
-  </section>) : sessions.map((session) => sessionCard(session))}</div>
+  return <div className={grouped ? 'tutor-card-grid' : 'live-session-list'} aria-busy={busy}>{visibleSessions.map(sessionCard)}</div>
 }

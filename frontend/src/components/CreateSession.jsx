@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import AppLink from './AppLink.jsx'
+import SessionHeading from './SessionHeading.jsx'
 import { tutoringApi } from '../services/tutoringApi.js'
 import { authClient } from '../services/authClient.js'
 import { sessionPayload } from '../utils/sessionCreation.js'
@@ -82,7 +83,7 @@ export default function CreateSession({ auth, signInHref, onSignIn }) {
         {catalog.phase === 'loading' && <p role="status">Loading your approved courses…</p>}
         {catalog.phase === 'error' && <button className="application-secondary" type="button" onClick={() => { setError(null); setCatalog({ phase: 'loading', courses: [] }); setRevision((value) => value + 1) }}>Retry approved courses</button>}
         {catalog.phase === 'ready' && !catalog.courses.length && <p role="status">You have no approved courses available for session creation. An administrator must approve your application for an active course first.</p>}
-        {saved ? <div className="student-confirmation" role="status" tabIndex={-1} ref={feedback}><h2>Session created</h2><p>Your session is scheduled.</p><p>Your session was saved. Find your tutoring history under My Sessions. Students can find bookable sessions under Available sessions.</p><button className="application-secondary" type="button" onClick={() => { setSaved(null); setValues(empty); setError(null) }}>Create another session</button></div>
+        {saved ? <div className="student-confirmation" role="status" tabIndex={-1} ref={feedback}><p>Session created</p><SessionHeading session={saved} /><p>Your session is scheduled.</p><p>Your session was saved. Find your tutoring history under My Sessions. Students can find bookable sessions under Available sessions.</p><button className="application-secondary" type="button" onClick={() => { setSaved(null); setValues(empty); setError(null) }}>Create another session</button></div>
           : catalog.phase === 'ready' && catalog.courses.length > 0 && <form onSubmit={submit} aria-label="Create tutoring session" aria-busy={busy}>
             <fieldset className="student-fields" disabled={busy}>
               <div className="student-field"><label htmlFor={`${id}-course`}>Approved course</label><select {...fieldProps('course')} required><option value="">Choose a course</option>{catalog.courses.map((course) => <option key={course.id} value={course.id}>{course.code} — {course.title} {course.university_name ? `(${course.university_name})` : ''}</option>)}</select>{fieldError('course')}</div>

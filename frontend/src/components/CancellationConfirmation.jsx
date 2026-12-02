@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import './CancellationConfirmation.css'
 
-export default function CancellationConfirmation({ kind, id, disabled, pending, onConfirm }) {
+export default function CancellationConfirmation({ kind, disabled, pending, onConfirm }) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -22,7 +22,7 @@ export default function CancellationConfirmation({ kind, id, disabled, pending, 
   return <div className="live-cancellation">
     {!open ? <button type="button" className="application-danger" disabled={disabled} ref={trigger} onClick={() => setOpen(true)}>Cancel {kind}</button> :
       <form aria-labelledby={labelId} onSubmit={submit} aria-busy={pending}>
-        <h3 id={labelId} ref={heading} tabIndex={-1}>Cancel {kind} {id}?</h3>
+        <h3 id={labelId} ref={heading} tabIndex={-1}>Cancel {kind}?</h3>
         <p>{tutor
           ? 'This will cancel the session and all its confirmed bookings. The session and bookings will stay in history, and students will lose meeting access.'
           : 'This will release your seat and remove your meeting access. Your cancelled booking will stay in history. The tutoring session will remain scheduled.'}</p>

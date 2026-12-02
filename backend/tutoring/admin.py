@@ -1,4 +1,5 @@
 from django.contrib import admin, messages
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import HttpResponseRedirect
@@ -68,6 +69,7 @@ class TutoringSessionAdmin(admin.ModelAdmin):
     list_select_related = ("tutor", "course")
     readonly_fields = tuple(field.name for field in TutoringSession._meta.fields) + ("capacity",)
     actions = None
+    delete_confirmation_template = "admin/tutoring/tutoringsession/delete_confirmation.html"
 
     def has_add_permission(self, request):
         return False
@@ -76,7 +78,21 @@ class TutoringSessionAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
-        return False
+        return super().has_delete_permission(request, obj)
+
+    def delete_view(self, request, object_id, extra_context=None):
+        if request.method == "POST":
+            obj = self.get_object(request, object_id)
+            if obj is not None and self.has_delete_permission(request, obj):
+                # Match booking creation's course -> users -> session order.
+                # The normal deletion collector rechecks PROTECT after locks,
+                # so a booking created since confirmation prevents deletion.
+                with transaction.atomic():
+                    Course.objects.order_by("pk").select_for_update(of=("self",)).filter(pk=obj.course_id).first()
+                    get_user_model().objects.order_by("pk").select_for_update(of=("self",)).filter(pk=obj.tutor_id).first()
+                    TutoringSession.objects.order_by("pk").select_for_update(of=("self",)).filter(pk=obj.pk).first()
+                    return super().delete_view(request, object_id, extra_context)
+        return super().delete_view(request, object_id, extra_context)
 
 
 @admin.register(Booking)

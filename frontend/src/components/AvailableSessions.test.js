@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 
-test('grouped session UI renders server courses/times and booking actions without preview attributes or meeting links', async () => {
+test('Find a Tutor renders one card per session, including two from one tutor, with course before topic', async () => {
   const server = await createServer({ server: { middlewareMode: true, watch: null }, appType: 'custom' })
   try {
     const { SessionAvailability } = await server.ssrLoadModule('/src/components/AvailableSessions.jsx')
@@ -12,7 +12,12 @@ test('grouped session UI renders server courses/times and booking actions withou
       university_name: 'Test university', topic: 'Exam practice', start_at: '2027-01-01T15:00:00Z', end_at: '2027-01-01T16:00:00Z', session_type: 'group', meeting_url: 'private-meeting', rating: 5 }
     const props = { sessions: [first, { ...first, id: 22, topic: 'More practice' }], grouped: true, timeZone: 'America/New_York', busy: false, signinRequired: false, confirmed: {}, pendingSession: null, onBook: () => {} }
     const html = renderToStaticMarkup(createElement(SessionAvailability, props))
-    assert.equal((html.match(/id="live-tutor-8"/g) || []).length, 1)
+    assert.equal((html.match(/<article /g) || []).length, 2)
+    for (const card of html.match(/<article[\s\S]*?<\/article>/g)) {
+      assert.match(card, /<h2[^>]*>Test course<\/h2>[\s\S]*class="live-session-topic"/)
+      assert.match(card, /Live tutor/)
+      assert.match(card, />Book session</)
+    }
     assert.match(html, /Live tutor/)
     assert.equal((html.match(/class="live-session-tutor"/g) || []).length, 2)
     assert.match(html, /TEST101/)
@@ -25,7 +30,7 @@ test('grouped session UI renders server courses/times and booking actions withou
       { ...first, tutor_rating_average: 4.5, tutor_rating_count: 2 },
       { ...first, id: 22, tutor_rating_average: 4.5, tutor_rating_count: 2 },
     ] }))
-    assert.equal((rated.match(/aria-label="4.5 out of 5 stars, 2 ratings"/g) || []).length, 1)
+    assert.equal((rated.match(/aria-label="4.5 out of 5 stars, 2 ratings"/g) || []).length, 2)
     assert.match(rated, /class="rating-star" aria-hidden="true">★/)
     assert.match(rated, /2 ratings/)
     const unrated = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [
@@ -45,6 +50,18 @@ test('grouped session UI renders server courses/times and booking actions withou
     assert.match(full, /disabled="" aria-label="Full: Exam practice"/)
     assert.match(full, />Full</)
     assert.doesNotMatch(full, />Book session</)
+    assert.match(full, /data-status="scheduled" data-full="true"/)
+    assert.match(full, /data-status="full">Full/)
+    const longTopic = 'Practice with motion, energy, momentum, and detailed examples for the next exam'
+    const varied = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [
+      { ...first, session_type: 'one_on_one', topic: 'Motion' },
+      { ...first, id: 22, session_type: 'group', topic: longTopic, capacity: 4, confirmed_seats: 2 },
+    ] }))
+    assert.equal((varied.match(/<article class="student-account-card live-session-card"/g) || []).length, 2)
+    assert.ok(varied.includes(longTopic), 'long topics remain complete')
+    assert.match(varied, /One-on-one/)
+    assert.match(varied, /Group/)
+    assert.equal((varied.match(/>Book session</g) || []).length, 2)
     const searchProps = { ...props, sessions: [first, { ...first, id: 22, course: 13, course_code: 'MATH202', course_title: 'Calculus', topic: 'Derivatives' }] }
     const courseMatch = renderToStaticMarkup(createElement(SessionAvailability, { ...searchProps, query: ' test101 ' }))
     assert.match(courseMatch, /TEST101/)

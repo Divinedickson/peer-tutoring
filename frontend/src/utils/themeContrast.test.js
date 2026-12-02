@@ -22,11 +22,12 @@ for (const [theme, colors] of Object.entries({ light, dark })) {
     const textPairs = ['background', 'surface', 'surface-raised', 'surface-muted'].flatMap((background) =>
       ['text', 'text-muted', 'brand'].map((foreground) => [foreground, background]))
     textPairs.push(['brand', 'brand-soft'], ['on-action', 'action'], ['on-action', 'action-hover'],
-      ['success', 'success-soft'], ['warning', 'warning-soft'], ['danger', 'danger-soft'])
+      ['success', 'success-soft'], ['scheduled', 'scheduled-soft'], ['warning', 'warning-soft'], ['danger', 'danger-soft'])
     const graphicPairs = ['surface', 'background', 'brand-soft'].flatMap((background) =>
       ['star', 'star-empty', 'focus'].map((foreground) => [foreground, background]))
     graphicPairs.push(['control-border', 'surface'], ['control-border', 'background'])
     graphicPairs.push(['focus', 'danger-soft'])
+    graphicPairs.push(['scheduled', 'surface'], ['warning', 'surface'])
     for (const [minimum, pairs] of [[4.5, textPairs], [3, graphicPairs]]) {
       for (const [foreground, background] of pairs) {
         const ratio = contrast(colors[foreground], colors[background])

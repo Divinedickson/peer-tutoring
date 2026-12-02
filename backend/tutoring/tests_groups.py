@@ -100,7 +100,7 @@ class GroupSessionTests(TutoringFixture):
             response = self.book(row, student)
             self.assertEqual(response.status_code, 201)
             self.assertEqual((response.data["session_type"], response.data["capacity"]), ("group", 4))
-            self.assertIn("meeting_url", response.data)
+            self.assertNotIn("meeting_url", response.data)
             self.assertEqual(self.browse().data, [])  # The booked student's view.
             self.authenticate(self.students[4])
             visible = self.browse().data

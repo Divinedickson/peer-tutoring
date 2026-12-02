@@ -103,7 +103,8 @@ test('account changes during auth refresh or POST response cannot leak cancellat
   await assert.rejects(late.cancelSession(7, 30, 'Reason'), { code: 'signin' })
 })
 
-test('cancelled history records never expose meeting access, even if a stale URL is supplied', async () => {
+test('cancelled history records never expose meeting access, even if a stale URL is supplied', async (context) => {
+  context.mock.method(Date, 'now', () => Date.parse(booking.start_at))
   const api = createTutoringApi({ auth, fetchImpl: async () => json([
     { ...booking, status: 'cancelled' },
     { ...booking, session_status: 'cancelled' },

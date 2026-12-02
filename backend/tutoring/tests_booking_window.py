@@ -48,7 +48,7 @@ class BookingWindowTests(TutoringFixture):
                 self.assertTrue(self.visible())
                 response = self.book()
                 self.assertEqual(response.status_code, 201)
-                self.assertIn("meeting_url", response.data)
+                self.assertEqual("meeting_url" in response.data, offset >= timedelta())
                 self.assertFalse(self.visible())  # Own confirmed booking is hidden.
             Booking.objects.filter(session=self.target).delete()
 

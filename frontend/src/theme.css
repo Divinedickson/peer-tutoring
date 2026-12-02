@@ -17,6 +17,8 @@
   --color-star-empty: #7e748e;
   --color-success: #246748;
   --color-success-soft: #e7f4ed;
+  --color-scheduled: #156962;
+  --color-scheduled-soft: #e3f4f1;
   --color-warning: #815715;
   --color-warning-soft: #fcf1d9;
   --color-danger: #a12d48;
@@ -42,6 +44,8 @@
   --color-star-empty: #a99cbb;
   --color-success: #9bdbb8;
   --color-success-soft: #20372e;
+  --color-scheduled: #80d9cb;
+  --color-scheduled-soft: #193b38;
   --color-warning: #efcf8a;
   --color-warning-soft: #392f20;
   --color-danger: #ffb1c4;

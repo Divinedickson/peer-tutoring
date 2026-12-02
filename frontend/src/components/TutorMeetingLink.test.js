@@ -11,8 +11,8 @@ const now = Date.parse('2027-01-01T15:30:00Z')
 const session = { id: 3, course_code: 'TEST101', course_title: 'Test course', topic: 'Practice', session_type: 'group',
   status: 'scheduled', start_at: '2027-01-01T15:00:00Z', end_at: '2027-01-01T16:00:00Z', meeting_url: url }
 
-test('tutor meeting eligibility includes upcoming/in-progress but excludes end boundary, ended, cancelled and expired', () => {
-  assert.equal(tutorMeetingUrl(session, Date.parse(session.start_at) - 1), url)
+test('tutor meeting eligibility begins exactly at start and excludes end boundary, ended, cancelled and expired', () => {
+  assert.equal(tutorMeetingUrl(session, Date.parse(session.start_at) - 1), undefined)
   assert.equal(tutorMeetingUrl(session, Date.parse(session.start_at)), url)
   assert.equal(tutorMeetingUrl(session, now), url)
   assert.equal(tutorMeetingUrl(session, Date.parse(session.end_at) - 1), url)
@@ -56,7 +56,7 @@ test('rendered tutor link visibility and safety match session time/status and us
   try {
     const { default: TutorMeetingLink } = await server.ssrLoadModule('/src/components/TutorMeetingLink.jsx')
     const render = (record) => renderToStaticMarkup(createElement(TutorMeetingLink, { session: record }))
-    for (const record of [session, { ...session, start_at: '2027-01-01T15:45:00Z', end_at: '2027-01-01T16:45:00Z' }]) {
+    for (const record of [session, { ...session, start_at: new Date(now).toISOString() }]) {
       const html = render(record)
       assert.match(html, /Join meeting/)
       assert.match(html, /class="application-primary"/)
@@ -64,6 +64,9 @@ test('rendered tutor link visibility and safety match session time/status and us
       assert.match(html, /rel="noopener noreferrer"/)
       assert.match(html, /referrerPolicy="no-referrer"/i)
     }
+    const upcoming = render({ ...session, start_at: '2027-01-01T15:45:00Z', end_at: '2027-01-01T16:45:00Z', meeting_url: undefined })
+    assert.match(upcoming, /Join available at/)
+    assert.doesNotMatch(upcoming, /href=|Join meeting/)
     for (const record of [
       { ...session, end_at: '2027-01-01T15:30:00Z' },
       { ...session, end_at: '2027-01-01T15:29:00Z' },

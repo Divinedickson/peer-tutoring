@@ -12,6 +12,7 @@ test('shared group count renders partial/full/cancelled counts without identitie
       const html = renderToStaticMarkup(createElement(Seats, { session: { session_type: 'group', capacity: 4, confirmed_seats: count } }))
       assert.match(html, new RegExp(`${count} of 4 seats booked`))
       assert.equal(html.includes('Full'), count === 4)
+      assert.equal(html.includes('data-status="full"'), count === 4)
     }
     assert.equal(renderToStaticMarkup(createElement(Seats, { session: { session_type: 'one_on_one' } })), '')
     assert.match(renderToStaticMarkup(createElement(Seats, { session: { session_type: 'group' } })), /Seat count unavailable/)

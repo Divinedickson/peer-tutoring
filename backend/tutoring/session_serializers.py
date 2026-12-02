@@ -7,7 +7,7 @@ from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
 
 from .models import Course, TutoringSession
-from .sessions import create_tutoring_session
+from .sessions import create_tutoring_session, valid_tutor_sessions
 from .attendance_serializers import TutorAttendeeSerializer
 from .validators import validate_google_meet_url
 
@@ -77,6 +77,21 @@ class SessionDiscoverySerializer(SessionBrowseSerializer):
 
 
 class SessionOwnerSerializer(SessionBrowseSerializer):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        in_window = (instance.status == "scheduled" and getattr(instance, "history_status", "scheduled") == "scheduled"
+                     and instance.start_at <= timezone.now() < instance.end_at)
+        allowed = bool(request and request.user.pk == instance.tutor_id and in_window)
+        if allowed:
+            # History annotates this in one query, avoiding per-session lookups.
+            allowed = getattr(instance, "tutor_access", None)
+            if allowed is None:
+                allowed = valid_tutor_sessions().filter(pk=instance.pk).exists()
+        if not allowed:
+            data.pop("meeting_url", None)
+        return data
+
     class Meta(SessionBrowseSerializer.Meta):
         fields = SessionBrowseSerializer.Meta.fields + ("meeting_url", "created_at", "updated_at", "cancellation_reason", "cancelled_at")
         read_only_fields = fields

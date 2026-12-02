@@ -1,0 +1,7 @@
+{% extends "admin/delete_confirmation.html" %}
+{% block content %}
+{% if protected %}
+<p class="errornote">This session has booking records and cannot be deleted. Ask the tutor to cancel an upcoming session from My Sessions instead. Cancellation preserves bookings, attendance, and ratings. Past sessions must remain in history.</p>
+{% endif %}
+{{ block.super }}
+{% endblock %}

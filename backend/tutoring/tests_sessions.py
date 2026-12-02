@@ -55,8 +55,8 @@ class SessionTests(TutoringFixture):
         self.assertEqual(row.status, "scheduled")
         self.assertEqual(row.topic, "Intro to algorithms")
         self.assertEqual(row.description, "")
-        self.assertEqual(set(response.data), BROWSE_FIELDS | {"meeting_url", "created_at", "updated_at", "cancellation_reason", "cancelled_at"})
-        self.assertEqual(response.data["meeting_url"], self.session_data["meeting_url"])
+        self.assertEqual(set(response.data), BROWSE_FIELDS | {"created_at", "updated_at", "cancellation_reason", "cancelled_at"})
+        self.assertEqual(row.meeting_url, self.session_data["meeting_url"])
         self.assertIsNotNone(row.created_at)
         self.assertIsNotNone(row.updated_at)
         self.assertEqual(response["Cache-Control"], "no-store")
@@ -213,7 +213,7 @@ class SessionTests(TutoringFixture):
         response = self.api.get(self.mine_url, {"tutor": self.other.pk})
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item["id"] for item in response.data], [row.pk])
-        self.assertIn("meeting_url", response.data[0])
+        self.assertNotIn("meeting_url", response.data[0])
 
     def test_cross_university_browsing_has_exact_filters_and_no_private_fields(self):
         own = self.session()
@@ -304,7 +304,7 @@ class SessionTests(TutoringFixture):
         with self.assertRaises(ProtectedError):
             self.course.delete()
 
-    def test_admin_is_readonly_even_for_superuser(self):
+    def test_admin_cannot_edit_or_add_but_allows_individual_delete_confirmation(self):
         row = self.session()
         reviewer = User.objects.create_superuser("reviewer@example.com")
         self.client.force_login(reviewer)
@@ -312,7 +312,7 @@ class SessionTests(TutoringFixture):
         self.assertEqual(self.client.get(change).status_code, 200)
         self.assertEqual(self.client.post(change, {"topic": "Changed"}).status_code, 403)
         self.assertEqual(self.client.get(reverse("admin:tutoring_tutoringsession_add")).status_code, 403)
-        self.assertEqual(self.client.get(reverse("admin:tutoring_tutoringsession_delete", args=[row.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin:tutoring_tutoringsession_delete", args=[row.pk])).status_code, 200)
         row.refresh_from_db()
         self.assertEqual(row.topic, "Algorithms")
         self.assertIsNone(admin.site._registry[TutoringSession].actions)
