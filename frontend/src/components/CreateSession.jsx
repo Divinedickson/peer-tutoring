@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import AppLink from './AppLink.jsx'
-import SessionHeading from './SessionHeading.jsx'
+import SessionConfirmationDetails from './SessionConfirmationDetails.jsx'
 import { tutoringApi } from '../services/tutoringApi.js'
 import { authClient } from '../services/authClient.js'
 import { sessionPayload } from '../utils/sessionCreation.js'
@@ -37,7 +37,11 @@ export default function CreateSession({ auth, signInHref, onSignIn }) {
     return () => controller.abort()
   }, [userId, revision])
   useEffect(() => () => submission.current?.abort(), [])
-  useEffect(() => { if (error || saved) feedback.current?.focus() }, [error, saved])
+  useEffect(() => {
+    const field = Object.keys(error?.fields || {}).find((key) => Object.hasOwn(empty, key))
+    if (field) document.getElementById(`${id}-${field}`)?.focus()
+    else if (error || saved) feedback.current?.focus()
+  }, [error, saved, id])
 
   function fieldProps(key) {
     return { id: `${id}-${key}`, name: key, value: values[key],
@@ -45,7 +49,7 @@ export default function CreateSession({ auth, signInHref, onSignIn }) {
       'aria-invalid': Boolean(error?.fields?.[key]) || undefined,
       'aria-describedby': error?.fields?.[key] ? `${id}-${key}-error` : undefined }
   }
-  const fieldError = (key) => error?.fields?.[key] && <p className="student-field-error" id={`${id}-${key}-error`}>{error.fields[key]}</p>
+  const fieldError = (key) => error?.fields?.[key] && <p className="student-field-error" role="alert" id={`${id}-${key}-error`}>{error.fields[key]}</p>
 
   function signInAgain() {
     // A rejected bearer may leave the cached identity visible. Clear it before
@@ -79,11 +83,11 @@ export default function CreateSession({ auth, signInHref, onSignIn }) {
     <div className="student-account-intro"><span className="booking-eyebrow">Your tutoring</span><h1 id="page-title" tabIndex={-1} ref={heading}>Create session</h1><p>Offer a session for a course you are approved to tutor. Choose a time that fits your schedule.</p></div>
     <div className="student-account-card">
       {!userId ? <div className="student-confirmation"><p role="status">{auth.phase === 'checking' ? 'Checking your sign-in…' : 'Sign in to create a tutoring session.'}</p>{auth.phase !== 'checking' && <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink>}</div> : <>
-        {error && <div className="student-account-error" role="alert" tabIndex={-1} ref={feedback}><p>{error.message}</p>{error.code === 'signin' && <AppLink href={signInHref} onNavigate={signInAgain}>Sign in again</AppLink>}</div>}
+        {error && !Object.keys(error.fields || {}).length && <div className="student-account-error" role="alert" tabIndex={-1} ref={feedback}><p>{error.message}</p>{error.code === 'signin' && <AppLink href={signInHref} onNavigate={signInAgain}>Sign in again</AppLink>}</div>}
         {catalog.phase === 'loading' && <p role="status">Loading your approved courses…</p>}
         {catalog.phase === 'error' && <button className="application-secondary" type="button" onClick={() => { setError(null); setCatalog({ phase: 'loading', courses: [] }); setRevision((value) => value + 1) }}>Retry approved courses</button>}
         {catalog.phase === 'ready' && !catalog.courses.length && <p role="status">You have no approved courses available for session creation. An administrator must approve your application for an active course first.</p>}
-        {saved ? <div className="student-confirmation" role="status" tabIndex={-1} ref={feedback}><p>Session created</p><SessionHeading session={saved} /><p>Your session is scheduled.</p><p>Your session was saved. Find your tutoring history under My Sessions. Students can find bookable sessions under Available sessions.</p><button className="application-secondary" type="button" onClick={() => { setSaved(null); setValues(empty); setError(null) }}>Create another session</button></div>
+        {saved ? <div className="student-confirmation" role="status" tabIndex={-1} ref={feedback}><p>Session created</p><SessionConfirmationDetails session={saved} timeZone={timeZone} /><p>Your session is scheduled.</p><p>Your session was saved. Find your tutoring history under My Sessions. Students can find bookable sessions under Available sessions.</p><button className="application-secondary" type="button" onClick={() => { setSaved(null); setValues(empty); setError(null) }}>Create another session</button></div>
           : catalog.phase === 'ready' && catalog.courses.length > 0 && <form onSubmit={submit} aria-label="Create tutoring session" aria-busy={busy}>
             <fieldset className="student-fields" disabled={busy}>
               <div className="student-field"><label htmlFor={`${id}-course`}>Approved course</label><select {...fieldProps('course')} required><option value="">Choose a course</option>{catalog.courses.map((course) => <option key={course.id} value={course.id}>{course.code} — {course.title} {course.university_name ? `(${course.university_name})` : ''}</option>)}</select>{fieldError('course')}</div>

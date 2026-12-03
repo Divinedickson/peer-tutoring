@@ -1,0 +1,23 @@
+.my-bookings-page .live-session-list { gap: 14px; }
+.my-bookings-page .live-session-card { padding: 18px 20px; }
+.my-bookings-page .booking-eyebrow { margin: 0; }
+.my-bookings-page .live-session-heading { margin: 4px 0; }
+.my-bookings-page .live-session-heading h2 { margin-bottom: 2px; }
+.my-bookings-page .live-session-tutor { margin-top: 4px; }
+.my-bookings-page .live-session-card dl { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; margin: 14px 0 0; }
+.my-bookings-page .live-session-card dt { margin-bottom: 3px; }
+.my-bookings-page .live-session-card dl.my-bookings-time { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 12px; margin-top: 12px; border-top: 1px solid var(--color-border); }
+.my-bookings-page .student-booking-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.my-bookings-page .student-booking-actions > p { flex-basis: 100%; margin: 0; }
+.my-bookings-page .student-booking-actions .live-cancellation { margin-top: 0; }
+.my-bookings-page .student-booking-actions .live-cancellation:has(form) { flex-basis: 100%; }
+.my-bookings-page .live-tutor-session, .my-bookings-page .booking-rating-saved { margin-top: 14px; padding-top: 12px; }
+.my-bookings-page .live-tutor-session h3 { margin: 0 0 6px; }
+.my-bookings-page .live-tutor-session p { margin: 6px 0; font-size: .875rem; line-height: 1.6; }
+.my-bookings-page .live-tutor-session button { margin-top: 6px; }
+.my-bookings-page .student-account-card form { gap: 12px; }
+@media (max-width: 560px) {
+  .my-bookings-page .live-session-card { padding: 16px; }
+  .my-bookings-page .live-session-card dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .my-bookings-page .live-session-card dl.my-bookings-time { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

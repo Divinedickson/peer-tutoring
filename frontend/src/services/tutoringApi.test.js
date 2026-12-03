@@ -58,6 +58,17 @@ test('Django field, non-field and permission messages stay actionable', async ()
   }
 })
 
+test('server time validation stays attached to the end field', async () => {
+  for (const message of ['End time must be after the start time.', 'Sessions must be 30–90 minutes long.']) {
+    const api = createTutoringApi({ auth, fetchImpl: async () => response({ end_at: [message] }, 400) })
+    await assert.rejects(api.createSession(7, {}), (error) => {
+      assert.equal(error.code, 'validation')
+      assert.deepEqual(error.fields, { end_at: message })
+      return true
+    })
+  }
+})
+
 test('expired sign-in is controlled without automatically replaying a POST', async () => {
   let calls = 0
   await assert.rejects(createTutoringApi({ auth, fetchImpl: async () => { calls++; return response({}, 401) } }).createSession(7, {}), { code: 'signin' })

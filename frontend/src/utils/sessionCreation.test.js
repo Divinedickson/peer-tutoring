@@ -25,6 +25,25 @@ test('invalid course, blank topic and impossible dates are field errors', () => 
   assert.throws(() => localDateTimeToISO('2027-01-04T10:00Z'))
 })
 
+test('time validation reports one end-field message and preserves every entered value', () => {
+  for (const [end_at, message] of [
+    ['2027-01-04T09:30', 'End time must be after the start time.'],
+    ['2027-01-04T10:00', 'End time must be after the start time.'],
+    ['2027-01-04T10:01', 'Sessions must be 30–90 minutes long.'],
+    ['2027-01-04T10:29', 'Sessions must be 30–90 minutes long.'],
+    ['2027-01-04T11:31', 'Sessions must be 30–90 minutes long.'],
+  ]) {
+    const entered = { ...values, end_at }, before = { ...entered }
+    assert.deepEqual(sessionPayload(entered, [{ id: 12 }]), { fields: { end_at: message } })
+    assert.deepEqual(entered, before)
+  }
+  for (const [end_at, minutes] of [['2027-01-04T10:30', 30], ['2027-01-04T11:30', 90]]) {
+    const { payload, fields } = sessionPayload({ ...values, end_at }, [{ id: 12 }])
+    assert.equal(fields, undefined)
+    assert.equal((Date.parse(payload.end_at) - Date.parse(payload.start_at)) / 60000, minutes)
+  }
+})
+
 test('browser-local New York winter/summer times become UTC and DST-skipped times fail', () => {
   const moduleUrl = new URL('./sessionCreation.js', import.meta.url).href
   const script = `import { localDateTimeToISO } from ${JSON.stringify(moduleUrl)};

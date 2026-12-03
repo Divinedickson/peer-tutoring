@@ -1,0 +1,18 @@
+/* History cards grow independently; discovery and upcoming layouts are unchanged. */
+.tutor-history-page .tutor-session-list { grid-auto-rows: auto; align-items: start; gap: 14px; }
+.tutor-history-page .live-session-card { padding: 18px 20px; }
+.tutor-history-page .booking-eyebrow { margin: 0; }
+.tutor-history-page .live-session-heading { margin: 4px 0; }
+.tutor-history-page .live-session-heading h2 { margin-bottom: 2px; }
+.tutor-history-page .live-session-card dl { margin: 12px 0; gap: 10px 16px; }
+.tutor-history-page .live-session-card dt { margin-bottom: 3px; }
+.tutor-history-page .tutor-history-empty { margin: 4px 0 0; color: var(--color-text-muted); font-size: .875rem; line-height: 1.6; }
+.tutor-history-page .tutor-history-bookings { margin-top: 12px; }
+.tutor-history-page .tutor-history-bookings h3, .tutor-history-page .tutor-history-bookings h4 { margin: 0 0 6px; }
+.tutor-history-page .tutor-history-bookings p { margin: 6px 0; font-size: .875rem; line-height: 1.6; }
+.tutor-history-page .live-tutor-session { margin-top: 12px; padding-top: 12px; }
+.tutor-history-page .live-tutor-session .live-tutor-session { border-top: 0; margin-top: 8px; padding-top: 0; }
+.tutor-history-page .live-cancellation { margin-top: 12px; }
+.tutor-history-page .live-cancellation form { padding-top: 12px; gap: 12px; }
+.tutor-history-page .tutor-session-actions:empty { display: none; }
+@media (max-width: 560px) { .tutor-history-page .live-session-card { padding: 16px; } }

@@ -18,6 +18,11 @@ export function sessionPayload(values, courses) {
   for (const field of ['start_at', 'end_at']) {
     try { times[field] = localDateTimeToISO(values[field]) } catch (error) { fields[field] = error.message }
   }
+  if (times.start_at && times.end_at) {
+    const minutes = (Date.parse(times.end_at) - Date.parse(times.start_at)) / 60000
+    if (minutes <= 0) fields.end_at = 'End time must be after the start time.'
+    else if (minutes < 30 || minutes > 90) fields.end_at = 'Sessions must be 30–90 minutes long.'
+  }
   if (Object.keys(fields).length) return { fields }
   return { payload: { course, topic: values.topic.trim(), description: values.description.trim(), ...times,
     meeting_url: values.meeting_url.trim(), session_type: values.session_type } }

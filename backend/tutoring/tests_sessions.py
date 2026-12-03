@@ -126,11 +126,41 @@ class SessionTests(TutoringFixture):
     def test_duration_30_and_90_minutes_are_inclusive(self):
         for index, minutes in enumerate((30, 90)):
             start = self.start + timedelta(days=index)
-            self.assertEqual(self.submit(start_at=start.isoformat(), end_at=(start + timedelta(minutes=minutes)).isoformat()).status_code, 201)
+            response = self.submit(start_at=start.isoformat(), end_at=(start + timedelta(minutes=minutes)).isoformat())
+            self.assertEqual(response.status_code, 201)
+            row = TutoringSession.objects.get(pk=response.data["id"])
+            self.assertEqual(row.end_at - row.start_at, timedelta(minutes=minutes))
+            self.assertNotIn("meeting_url", response.data)
 
     def test_invalid_duration_and_end_order(self):
-        for minutes in (-30, 0, 29, 91):
-            self.assertEqual(self.submit(end_at=(self.start + timedelta(minutes=minutes)).isoformat()).status_code, 400)
+        for seconds in (-1800, -1, 0, 1, 1799, 5401):
+            with self.subTest(seconds=seconds):
+                response = self.submit(end_at=(self.start + timedelta(seconds=seconds)).isoformat())
+                self.assertEqual(response.status_code, 400)
+                message = ("End time must be after the start time." if seconds <= 0
+                           else "Sessions must be 30–90 minutes long.")
+                self.assertEqual(response.data, {"end_at": [message]})
+                self.assertNotIn("session_end_after_start", str(response.data))
+        self.assertFalse(TutoringSession.objects.exists())
+
+    def test_model_time_errors_are_field_specific_without_constraint_names(self):
+        for minutes, message in ((0, "End time must be after the start time."),
+                                 (-1, "End time must be after the start time."),
+                                 (29, "Sessions must be 30–90 minutes long."),
+                                 (91, "Sessions must be 30–90 minutes long.")):
+            row = TutoringSession(tutor=self.user, course=self.course, topic="Topic", start_at=self.start,
+                end_at=self.start + timedelta(minutes=minutes), meeting_url=self.session_data["meeting_url"])
+            with self.assertRaises(ValidationError) as caught:
+                row.full_clean()
+            self.assertEqual(caught.exception.message_dict, {"end_at": [message]})
+
+    def test_unexpected_model_constraint_details_are_not_returned_by_api(self):
+        error = ValidationError({"__all__": ['Constraint "internal_constraint_name" is violated.']})
+        with patch("tutoring.sessions.TutoringSession.full_clean", side_effect=error):
+            response = self.submit()
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data, {"non_field_errors": ["Check the session details and try again."]})
+        self.assertFalse(TutoringSession.objects.exists())
 
     def test_start_must_be_strictly_future_including_recheck_after_lock(self):
         with patch("tutoring.sessions.timezone.now", return_value=self.now):

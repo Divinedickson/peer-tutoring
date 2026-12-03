@@ -55,6 +55,7 @@ export default function Assistant({ auth, onSignIn, legacyRoute = false, onLegac
   const [panel] = useState(() => createAssistantPanel())
   const [state, setState] = useState(panel.getSnapshot)
   const [open, setOpen] = useState(legacyRoute)
+  const [footerVisible, setFooterVisible] = useState(true)
   const [previousLegacyRoute, setPreviousLegacyRoute] = useState(legacyRoute)
   if (previousLegacyRoute !== legacyRoute) {
     setPreviousLegacyRoute(legacyRoute)
@@ -65,6 +66,15 @@ export default function Assistant({ auth, onSignIn, legacyRoute = false, onLegac
   const closeButton = useRef(null)
   const id = useId()
   const access = assistantAccess(auth)
+  useEffect(() => {
+    if (access !== 'allowed') return
+    const footer = document.querySelector('.site-footer')
+    if (!footer) return
+    if (typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(([entry]) => setFooterVisible(entry.isIntersecting), { rootMargin: '100px 0px' })
+    observer.observe(footer)
+    return () => observer.disconnect()
+  }, [access])
   useEffect(() => {
     if (!legacyRoute || access === 'checking') return
     if (access === 'signin') onSignIn()
@@ -116,8 +126,10 @@ export default function Assistant({ auth, onSignIn, legacyRoute = false, onLegac
   }, [open])
   if (access !== 'allowed') return null
   return <>
+    <div className="assistant-launcher-slot" data-docked={footerVisible || undefined}>
     <button ref={launcher} className="assistant-launcher application-primary" type="button" aria-label="Open StudyCircle Assistant"
       aria-expanded={open} aria-controls={id} onClick={() => setOpen(true)}>Ask Assistant</button>
+    </div>
     <div className="assistant-backdrop" hidden={!open} aria-hidden="true" onClick={close} />
     <section ref={dialog} id={id} className="assistant-floating" role="dialog" aria-modal="true" aria-label="StudyCircle Assistant" hidden={!open}
       onKeyDown={(event) => {

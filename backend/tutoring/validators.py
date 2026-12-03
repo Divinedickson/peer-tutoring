@@ -1,6 +1,14 @@
 from urllib.parse import unquote, urlsplit
+from datetime import timedelta
 
 from django.core.exceptions import ValidationError
+
+
+def validate_session_times(start_at, end_at):
+    if end_at <= start_at:
+        raise ValidationError({"end_at": "End time must be after the start time."})
+    if not timedelta(minutes=30) <= end_at - start_at <= timedelta(minutes=90):
+        raise ValidationError({"end_at": "Sessions must be 30–90 minutes long."})
 
 
 def validate_google_meet_url(value):

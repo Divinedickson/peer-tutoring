@@ -3,6 +3,10 @@
 .live-session-toolbar button { flex-shrink: 0; }
 .live-session-feedback > * { margin-bottom: 20px; }
 .live-session-list { display: grid; gap: 20px; }
+.live-session-empty { width: min(100%, 460px); margin: 24px auto; padding: 24px; text-align: center; }
+.live-session-empty h2 { margin: 0; font-size: var(--font-card-title); line-height: 1.45; color: var(--color-text); }
+.live-session-empty p { margin: 8px 0 0; color: var(--color-text-muted); line-height: 1.6; }
+.live-session-empty button { margin-top: 20px; max-width: 100%; white-space: normal; }
 .booking-rating-options { border: 0; padding: 0; margin: 0; }
 .booking-rating-options legend { font-size: var(--font-card-title); font-weight: 600; letter-spacing: -.015em; }
 .booking-rating-stars { display: flex; width: max-content; gap: 2px; margin: 12px 0 8px; }

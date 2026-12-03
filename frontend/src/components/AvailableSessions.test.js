@@ -42,6 +42,13 @@ test('Find a Tutor renders one card per session, including two from one tutor, w
     assert.match(booked, />Booked<\/button>/)
     const empty = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [] }))
     assert.doesNotMatch(empty, /Live tutor|Book session|TEST101/)
+    assert.match(empty, /No tutoring sessions available right now/)
+    assert.match(empty, /Check back later for new sessions\./)
+    assert.equal((empty.match(/<button/g) || []).length, 1)
+    assert.match(empty, />Refresh availability<\/button>/)
+    let refreshed = 0
+    SessionAvailability({ ...props, sessions: [], onRefresh: () => refreshed++ }).props.children[1].props.onClick()
+    assert.equal(refreshed, 1)
     const partial = renderToStaticMarkup(createElement(SessionAvailability, { ...props, sessions: [{ ...first, capacity: 4, confirmed_seats: 2 }] }))
     assert.match(partial, /2 of 4 seats booked/)
     assert.match(partial, />Book session</)
@@ -70,7 +77,12 @@ test('Find a Tutor renders one card per session, including two from one tutor, w
     assert.match(nameMatch, /TEST101/)
     assert.match(nameMatch, /MATH202/)
     const noMatch = renderToStaticMarkup(createElement(SessionAvailability, { ...searchProps, query: 'unknown-course' }))
-    assert.match(noMatch, /role="status">No tutors match/)
+    assert.match(noMatch, /role="status">No sessions match your search/)
+    assert.match(noMatch, />Clear search<\/button>/)
+    assert.doesNotMatch(noMatch, /Refresh availability|Check back later/)
+    let cleared = 0
+    SessionAvailability({ ...searchProps, query: 'unknown-course', onClearSearch: () => cleared++ }).props.children[1].props.onClick()
+    assert.equal(cleared, 1)
     assert.doesNotMatch(noMatch, /Book session|Live tutor/)
     // Searching Find a Tutor cannot constrain the separate Available sessions view.
     const ungrouped = renderToStaticMarkup(createElement(SessionAvailability, { ...searchProps, grouped: false, query: 'unknown-course' }))

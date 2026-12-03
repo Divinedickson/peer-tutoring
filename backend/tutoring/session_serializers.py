@@ -9,7 +9,7 @@ from rest_framework import serializers
 from .models import Course, TutoringSession
 from .sessions import create_tutoring_session, valid_tutor_sessions
 from .attendance_serializers import TutorAttendeeSerializer
-from .validators import validate_google_meet_url
+from .validators import validate_google_meet_url, validate_session_times
 
 
 class AwareDateTimeField(serializers.DateTimeField):
@@ -38,10 +38,23 @@ class SessionSubmissionSerializer(serializers.Serializer):
             raise serializers.ValidationError({"non_field_errors": ["Submit only the supported session fields."]})
         return super().to_internal_value(data)
 
+    def validate(self, attrs):
+        try:
+            validate_session_times(attrs["start_at"], attrs["end_at"])
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.message_dict) from None
+        return attrs
+
     def create(self, validated_data):
         try:
             return create_tutoring_session(self.context["request"].user, **validated_data)
         except DjangoValidationError as error:
+            # Field checks above provide actionable errors. Unexpected model
+            # validation (including named constraints from full_clean) is private.
+            if hasattr(error, "message_dict"):
+                raise serializers.ValidationError({"non_field_errors": [
+                    "Check the session details and try again.",
+                ]}) from None
             raise serializers.ValidationError({"non_field_errors": error.messages}) from None
         except Course.DoesNotExist:
             raise serializers.ValidationError({"course": "Select an existing active course."}) from None

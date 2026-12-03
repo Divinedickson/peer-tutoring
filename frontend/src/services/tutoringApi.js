@@ -244,7 +244,9 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
         throw new TutoringApiError('contract', 'Could not confirm your booking. Open My Bookings and refresh before trying again.')
       }
       // Booking history/meeting access are read separately from bookings/mine.
-      return { id: data.id, session: data.session, status: data.status }
+      const details = Object.fromEntries(['course_title', 'topic', 'start_at', 'end_at']
+        .filter((key) => typeof data[key] === 'string').map((key) => [key, data[key]]))
+      return { id: data.id, session: data.session, status: data.status, ...details }
     },
     approvedCourses: async (userId, signal) => {
       const [applications, courses] = await Promise.all([

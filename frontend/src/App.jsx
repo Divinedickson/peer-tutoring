@@ -4,6 +4,7 @@ import AccountSettings from './components/AccountSettings.jsx'
 import Home from './components/Home.jsx'
 import WorkspaceBar from './components/WorkspaceBar.jsx'
 import Header from './components/Header.jsx'
+import SiteFooter from './components/SiteFooter.jsx'
 import Assistant from './components/Assistant.jsx'
 import SignIn from './components/SignIn.jsx'
 import CreateAccount from './components/CreateAccount.jsx'
@@ -116,6 +117,7 @@ function App() {
           <BecomeTutor key={auth.user?.id || 'guest'} auth={auth} signInHref={hrefForPage('signin')} onSignIn={navigation.beginSignIn} schoolStatusHref={hrefForPage('student')} onSchoolStatus={() => navigatePage('student')} createSessionHref={hrefForPage('createSession')} onCreateSession={() => navigatePage('createSession')} />
         )}
       </main>
+      <SiteFooter hrefForPage={hrefForPage} onNavigate={navigatePage} />
       <Assistant key={`assistant-${auth.user?.id || 'guest'}`} auth={auth} onSignIn={navigation.beginSignIn}
         legacyRoute={activePage === 'assistant'} onLegacyHandled={() => navigation.update({ activePage: 'tutors', profileId: '' })} />
     </div>

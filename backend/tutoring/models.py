@@ -3,9 +3,9 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.functions import Trim, Upper
 from django.utils import timezone
-from datetime import datetime, timedelta
+from datetime import datetime
 
-from .validators import validate_google_meet_url
+from .validators import validate_google_meet_url, validate_session_times
 
 from universities.eligibility import require_university_eligibility
 
@@ -136,8 +136,7 @@ class TutoringSession(models.Model):
         if all(isinstance(value, datetime) for value in times):
             if any(timezone.is_naive(value) for value in times):
                 raise ValidationError("Session times must include timezone information.")
-            if not timedelta(minutes=30) <= self.end_at - self.start_at <= timedelta(minutes=90):
-                raise ValidationError("Session duration must be 30 to 90 minutes.")
+            validate_session_times(self.start_at, self.end_at)
 
     def __str__(self):
         # Do not expose a private meeting URL or the user's email in labels.
