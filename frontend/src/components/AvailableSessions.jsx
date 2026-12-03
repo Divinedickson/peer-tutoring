@@ -8,6 +8,7 @@ import AppLink from './AppLink.jsx'
 import { authClient } from '../services/authClient.js'
 import { createSessionBrowser } from '../services/sessionBrowser.js'
 import { formatLiveSessionTime } from '../utils/liveSessionTime.js'
+import { formatDiscoverySessionRange } from '../utils/discoverySessionTime.js'
 import { filterLiveSessions } from '../utils/liveTutors.js'
 import SubjectHero from './SubjectHero.jsx'
 import TutorSearch from './TutorSearch.jsx'
@@ -84,12 +85,23 @@ export function SessionAvailability({ sessions, grouped, query = '', timeZone, b
     return <article className="student-account-card live-session-card" key={session.id} data-status="scheduled" data-full={full || undefined} aria-labelledby={`live-session-${session.id}`}>
       <p className="booking-eyebrow">{session.course_code}{session.university_name ? ` - ${session.university_name}` : ''}</p>
       <SessionHeading session={session} id={`live-session-${session.id}`} />
-      <p className="live-session-tutor">Tutor <strong>{session.tutor_name}</strong></p>
-      {grouped && <TutorRating average={session.tutor_rating_average} count={session.tutor_rating_count} />}
-      <dl><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
+      {grouped ? <>
+        <div className="discovery-tutor-summary">
+          <p className="live-session-tutor">Tutor <strong>{session.tutor_name}</strong></p>
+          <TutorRating average={session.tutor_rating_average} count={session.tutor_rating_count} />
+        </div>
+        <p className="discovery-session-time">{formatDiscoverySessionRange(session.start_at, session.end_at, timeZone)}</p>
+        <div className="discovery-session-format">
+          <span>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</span>
+          {session.session_type === 'group' && <><span aria-hidden="true">·</span><SessionSeats session={session} /></>}
+        </div>
+      </> : <>
+        <p className="live-session-tutor">Tutor <strong>{session.tutor_name}</strong></p>
+        <dl><div><dt>Session type</dt><dd>{session.session_type === 'group' ? 'Group' : 'One-on-one'}</dd></div>
         <div><dt>Starts ({timeZone})</dt><dd><time dateTime={session.start_at}>{formatLiveSessionTime(session.start_at, timeZone)}</time></dd></div>
         <div><dt>Ends ({timeZone})</dt><dd><time dateTime={session.end_at}>{formatLiveSessionTime(session.end_at, timeZone)}</time></dd></div></dl>
-      <SessionSeats session={session} />
+        <SessionSeats session={session} />
+      </>}
       <button className="application-primary session-book-action" type="button" disabled={busy || signinRequired || full || Boolean(confirmed[session.id])} onClick={() => onBook(session.id)} aria-label={confirmed[session.id] ? `Booked ${session.topic}` : full ? `Full: ${session.topic}` : `Book ${session.topic}`}>
         {pendingSession === session.id ? 'Booking...' : confirmed[session.id] ? 'Booked' : full ? 'Full' : 'Book session'}
       </button>

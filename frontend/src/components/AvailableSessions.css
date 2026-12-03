@@ -61,7 +61,18 @@
 .live-tutor-discovery { margin: 0 0 64px; }
 .live-discovery-heading { margin-top: 28px; }
 .live-tutor-discovery .live-tutor-card { min-width: 0; padding: 24px; }
-.live-tutor-discovery .tutor-card-grid > .live-session-card { padding: 24px; }
+.live-tutor-discovery .tutor-card-grid > .live-session-card { padding: 16px; gap: 10px; }
+.live-tutor-discovery .live-session-card .booking-eyebrow { margin: 0; }
+.live-tutor-discovery .live-session-heading { margin: -4px 0 0; }
+.live-tutor-discovery .live-session-heading h2 { margin: 0 0 4px; font-size: .9375rem; line-height: 1.4; }
+.live-tutor-discovery .live-session-heading .live-session-topic { line-height: 1.4; }
+.live-tutor-discovery .discovery-tutor-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.live-tutor-discovery .discovery-tutor-summary .live-session-tutor,
+.live-tutor-discovery .discovery-tutor-summary .live-tutor-rating { margin: 0; }
+.live-tutor-discovery .discovery-session-time { margin: 0; font-size: .875rem; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--color-text); }
+.live-tutor-discovery .discovery-session-format { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; font-size: .8125rem; line-height: 1.5; color: var(--color-text-muted); }
+.live-tutor-discovery .discovery-session-format .session-seat-count { margin: 0; font-size: inherit; }
+.live-tutor-discovery .discovery-session-format .session-seat-count strong { font-weight: 500; }
 .live-tutor-discovery .tutor-card-grid > .live-session-card dl { grid-template-columns: minmax(0, 1fr); }
 .live-tutor-card .live-session-card dl { grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 18px 0; }
 @media (max-width: 1023px) { .live-discovery-heading { margin-top: 24px; } }
