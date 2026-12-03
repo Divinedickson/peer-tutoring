@@ -10,6 +10,9 @@
 .application-preview-notice { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 12px; margin: 22px 0; color: var(--color-text-muted); }
 .application-preview-label { padding: 5px 9px; border: 1px solid #dcd9f4; border-radius: var(--radius-detail); background: var(--color-brand-soft); color: #4b429f; font-size: .75rem; font-weight: 600; }
 .application-preview-notice p { flex: 1 1 400px; margin: 0; font-size: .8125rem; line-height: 1.6; }
+.student-account-notice.tutor-application-success { margin-bottom: 18px; }
+.tutor-application-success h2 { margin: 0 0 4px; font-size: .9375rem; line-height: 1.4; }
+.student-account-notice.tutor-application-success p { margin: 0; }
 .application-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; align-items: start; gap: 28px; }
 .application-form-card { min-width: 0; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); }
 .application-progress { display: flex; gap: 10px; margin: 0; padding: 22px 28px; border-bottom: 1px solid var(--color-border); list-style: none; }
