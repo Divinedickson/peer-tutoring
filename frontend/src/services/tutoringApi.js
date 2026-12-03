@@ -1,6 +1,7 @@
 import { notifyTutorApplicationsChanged } from './workspaceEvents.js'
 import { authClient } from './authClient.js'
 import { readAttendance, readAttendees } from './attendance.js'
+import { readJoinClicks } from './joinClicks.js'
 import { readRating, readTutorRating } from './ratings.js'
 import { usableMeetingUrl, studentMeetingUrl } from '../utils/meetingLink.js'
 
@@ -44,7 +45,9 @@ function readApplications(data) {
 export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), auth = authClient, timeoutMs = 12000 } = {}) {
   async function request(path, userId, { body, signal, base = '/api/tutoring/', query } = {}) {
     const booking = path === 'bookings'
-    const uncertain = path.endsWith('/rating')
+    const uncertain = path.endsWith('/join')
+      ? 'Could not confirm meeting access. Refresh your history and select Join meeting again.'
+      : path.endsWith('/rating')
       ? 'Could not confirm whether your rating was saved. Refresh booking history before retrying.'
       : path.endsWith('/confirm-attendance')
       ? 'Could not confirm whether attendance was saved. Refresh your history before retrying.'
@@ -114,6 +117,15 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
         throw new TutoringApiError('contract', 'Could not read the course directory. Please refresh courses.')
       }
       return data.map(({ id, university, university_name, code, title }) => ({ id, university, university_name, code, title }))
+    },
+    join: async (userId, kind, id, signal) => {
+      if (!['bookings', 'sessions'].includes(kind) || !Number.isSafeInteger(id) || id <= 0) throw new TutoringApiError('validation', 'Choose a valid session.')
+      const data = await request(`${kind}/${id}/join`, userId, { body: {}, signal })
+      if (!usableMeetingUrl(data?.meeting_url) || typeof data.join_clicked_at !== 'string'
+          || !/(?:Z|[+-]\d{2}:\d{2})$/.test(data.join_clicked_at) || !Number.isFinite(Date.parse(data.join_clicked_at))) {
+        throw new TutoringApiError('contract', 'Could not confirm meeting access. Refresh your history and try again.')
+      }
+      return data.meeting_url
     },
     rateBooking: async (userId, bookingId, rating, signal) => {
       if (!Number.isSafeInteger(bookingId) || bookingId <= 0 || !Number.isInteger(rating) || rating < 1 || rating > 5) {
@@ -215,7 +227,7 @@ export function createTutoringApi({ fetchImpl = (...args) => fetch(...args), aut
       // Preserve history, but fail closed for stale cancelled/ended links.
       // Django also withholds meeting_url at the scheduled end boundary.
       return data.map(({ id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, meeting_url, ...attendance }) => {
-        const booking = { id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, ...readAttendance(attendance), ...readRating(attendance) }
+        const booking = { id, session, status, session_status, course_code, course_title, topic, tutor_name, session_type, start_at, end_at, ...readAttendance(attendance), ...readRating(attendance), ...readJoinClicks(attendance) }
         const allowedUrl = studentMeetingUrl({ ...booking, meeting_url })
         if (allowedUrl) booking.meeting_url = allowedUrl
         return booking

@@ -23,7 +23,7 @@ User = get_user_model()
 PUBLIC_BOOKING_FIELDS = {"id", "session", "status", "session_status", "course", "course_code", "course_title",
     "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at", "session_type", "capacity",
     "student_attendance_confirmed_at", "tutor_attendance_confirmed_at", "attendance_confirmed", "can_confirm_attendance",
-    "rating", "rated_at", "can_rate"}
+    "rating", "rated_at", "can_rate", "student_join_clicked_at", "tutor_join_clicked_at", "both_join_clicked"}
 
 
 class BookingTests(TutoringFixture):

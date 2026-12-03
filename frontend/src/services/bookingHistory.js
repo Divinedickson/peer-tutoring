@@ -7,6 +7,7 @@ export function createBookingHistory(userId, api = tutoringApi) {
   return createCancellableHistory({
     userId, recordsKey: 'bookings',
     read: (id, signal) => api.myBookings(id, signal),
+    join: (id, bookingId, signal) => api.join(id, 'bookings', bookingId, signal),
     rateBooking: (id, bookingId, rating, signal) => api.rateBooking(id, bookingId, rating, signal),
     confirmAttendance: (id, bookingId, signal) => api.confirmAttendance(id, bookingId, signal),
     cancel: (id, bookingId, _reason, signal) => api.cancelBooking(id, bookingId, signal),

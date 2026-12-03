@@ -9,6 +9,7 @@ export function createTutorSessionHistory(userId, api = tutoringApi) {
   return createCancellableHistory({
     userId, recordsKey: 'sessions',
     read: (id, signal) => api.mySessions(id, signal),
+    join: (id, sessionId, signal) => api.join(id, 'sessions', sessionId, signal),
     confirmAttendance: (id, bookingId, signal) => api.confirmAttendance(id, bookingId, signal),
     attendanceRecords: (sessions) => sessions.flatMap((session) => session.bookings || []),
     cancel: (id, sessionId, reason, signal) => api.cancelSession(id, sessionId, reason, signal),

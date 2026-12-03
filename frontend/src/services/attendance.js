@@ -1,3 +1,4 @@
+import { readJoinClicks } from './joinClicks.js'
 // Older history responses may omit attendance during deployment. In that case
 // offer no action; never infer eligibility from the browser's clock.
 export function readAttendance(data, required = false) {
@@ -19,5 +20,5 @@ export function readAttendees(data) {
       || !['confirmed', 'cancelled'].includes(row.status))) {
     throw Object.assign(new Error('Could not read the attendee list. Refresh your sessions.'), { code: 'contract' })
   }
-  return data.map((row) => ({ id: row.id, student_name: row.student_name, status: row.status, ...readAttendance(row, true) }))
+  return data.map((row) => ({ id: row.id, student_name: row.student_name, status: row.status, ...readAttendance(row, true), ...readJoinClicks(row) }))
 }

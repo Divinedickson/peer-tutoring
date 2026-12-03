@@ -1,14 +1,14 @@
 // Shared account-scoped orchestration for the two live history screens.
 // Only a confirmed POST triggers the reload; displayed statuses never change
 // optimistically. No cancelled/expired records are filtered out of history.
-export function createCancellableHistory({ userId, recordsKey, read, cancel, cancellationError, confirmAttendance, rateBooking, onCancelled, attendanceRecords = (records) => records }) {
+export function createCancellableHistory({ userId, recordsKey, read, cancel, cancellationError, confirmAttendance, rateBooking, join, onCancelled, attendanceRecords = (records) => records }) {
   const initial = () => ({ phase: 'loading', [recordsKey]: [], error: null,
     pendingCancellation: null, lastCancellation: null, pendingAttendance: null, lastAttendance: null,
-    pendingRating: null, lastRating: null })
+    pendingRating: null, lastRating: null, pendingJoin: null })
   let snapshot = initial()
   let active = false, loading = null, submitting = null
   const listeners = new Set()
-  const busy = () => snapshot.pendingCancellation !== null || snapshot.pendingAttendance !== null || snapshot.pendingRating !== null
+  const busy = () => snapshot.pendingCancellation !== null || snapshot.pendingAttendance !== null || snapshot.pendingRating !== null || snapshot.pendingJoin !== null
   function update(patch) {
     snapshot = { ...snapshot, ...patch }
     listeners.forEach((listener) => listener())
@@ -35,6 +35,23 @@ export function createCancellableHistory({ userId, recordsKey, read, cancel, can
       loading?.abort()
       submitting?.abort()
       update(initial())
+    },
+    join: async (id) => {
+      if (!active || snapshot.phase !== 'ready' || busy() || !join || !snapshot[recordsKey].some((item) => item.id === id)) return false
+      const controller = new AbortController()
+      submitting = controller
+      update({ pendingJoin: id, error: null })
+      try {
+        const url = await join(userId, id, controller.signal)
+        if (!active || controller.signal.aborted) return false
+        await load()
+        return active && !controller.signal.aborted ? url : false
+      } catch (error) {
+        if (active && !controller.signal.aborted) update({ error })
+        return false
+      } finally {
+        if (active && !controller.signal.aborted) update({ pendingJoin: null })
+      }
     },
     cancel: async (id, reason) => {
       if (!active || snapshot.phase !== 'ready' || busy()) return false

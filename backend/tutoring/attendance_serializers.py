@@ -2,6 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Booking
+from .join_serializers import JoinClickSerializer
 
 
 class AttendanceSerializer(serializers.ModelSerializer):
@@ -25,12 +26,12 @@ class AttendanceSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class TutorAttendeeSerializer(AttendanceSerializer):
+class TutorAttendeeSerializer(AttendanceSerializer, JoinClickSerializer):
     student_name = serializers.SerializerMethodField()
 
     def get_student_name(self, obj):
         return obj.student.get_full_name().strip() or "Student"
 
     class Meta(AttendanceSerializer.Meta):
-        fields = AttendanceSerializer.Meta.fields + ("student_name", "status")
+        fields = AttendanceSerializer.Meta.fields + ("student_name", "status") + JoinClickSerializer.Meta.fields
         read_only_fields = fields

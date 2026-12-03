@@ -3,9 +3,12 @@ from django.urls import path
 from .views import ApplicationView, CourseListView
 from .session_views import SessionView, MySessionView, CancelSessionView
 from .booking_views import BookingView, MyBookingView, CancelBookingView, ConfirmAttendanceView, RateBookingView
+from .join_views import JoinBookingView, JoinSessionView
 
 app_name = "tutoring"
 urlpatterns = [
+    path("bookings/<int:booking_id>/join/", JoinBookingView.as_view(), name="booking-join"),
+    path("sessions/<int:session_id>/join/", JoinSessionView.as_view(), name="session-join"),
     path("bookings/", BookingView.as_view(), name="bookings"),
     path("bookings/mine/", MyBookingView.as_view(), name="bookings-mine"),
     path("bookings/<int:booking_id>/cancel/", CancelBookingView.as_view(), name="booking-cancel"),

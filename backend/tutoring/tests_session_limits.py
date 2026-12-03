@@ -45,24 +45,28 @@ class SessionLimitTests(TutoringFixture):
     def test_daily_limit_across_courses_and_clear_error(self):
         self.assertEqual(self.submit(self.monday + timedelta(hours=9)).status_code, 201)
         self.assertEqual(self.submit(self.monday + timedelta(hours=12), self.second).status_code, 201)
-        response = self.submit(self.monday + timedelta(hours=15))
+        self.assertEqual(self.submit(self.monday + timedelta(hours=15)).status_code, 201)
+        self.assertEqual(self.submit(self.monday + timedelta(hours=18)).status_code, 201)
+        response = self.submit(self.monday + timedelta(hours=21))
         self.assertEqual(response.status_code, 400)
-        self.assertIn("2 sessions per calendar day", str(response.data))
-        self.assertEqual(TutoringSession.objects.count(), 2)
+        self.assertIn("4 sessions per calendar day", str(response.data))
+        self.assertEqual(TutoringSession.objects.count(), 4)
 
     def test_weekly_limit_across_courses_and_clear_error(self):
         for day in range(3):
-            for hour in (9, 12):
+            for hour in (9, 12, 15, 18):
                 self.assertEqual(self.submit(self.monday + timedelta(days=day, hours=hour),
                     self.course if hour == 9 else self.second).status_code, 201)
         response = self.submit(self.monday + timedelta(days=3, hours=9))
         self.assertEqual(response.status_code, 400)
-        self.assertIn("6 sessions per Monday-Sunday calendar week", str(response.data))
-        self.assertEqual(TutoringSession.objects.count(), 6)
+        self.assertIn("12 sessions per Monday-Sunday calendar week", str(response.data))
+        self.assertEqual(TutoringSession.objects.count(), 12)
 
     def test_day_boundaries_use_new_york_not_utc_or_request_offset(self):
         self.seed(self.monday + timedelta(hours=9))
         self.seed(self.monday + timedelta(hours=12))
+        self.seed(self.monday + timedelta(hours=15))
+        self.seed(self.monday + timedelta(hours=18))
         # UTC has already moved to Tuesday, but New York is still Monday.
         late = (self.monday + timedelta(hours=23)).astimezone(ZoneInfo("UTC"))
         self.assertEqual(self.submit(late).status_code, 400)
@@ -70,7 +74,7 @@ class SessionLimitTests(TutoringFixture):
 
     def test_week_boundary_is_monday_midnight_new_york(self):
         for day in range(3):
-            for hour in (9, 12):
+            for hour in (9, 12, 15, 18):
                 self.seed(self.monday + timedelta(days=day, hours=hour))
         # Monday in UTC is still Sunday in New York and belongs to the full week.
         sunday = (self.monday + timedelta(days=6, hours=23)).astimezone(ZoneInfo("UTC"))
@@ -80,6 +84,8 @@ class SessionLimitTests(TutoringFixture):
     def test_session_counts_by_start_even_when_end_crosses_day_and_week(self):
         sunday = self.monday + timedelta(days=6, hours=23, minutes=45)
         self.seed(sunday)
+        self.seed(sunday - timedelta(hours=9))
+        self.seed(sunday - timedelta(hours=12))
         self.assertEqual(self.submit(sunday - timedelta(hours=3)).status_code, 201)
         self.assertEqual(self.submit(sunday - timedelta(hours=6)).status_code, 400)
         self.assertEqual(self.submit(self.monday + timedelta(days=7, hours=1)).status_code, 201)
@@ -87,14 +93,16 @@ class SessionLimitTests(TutoringFixture):
     def test_cancelled_sessions_excluded_and_tutor_cancellation_frees_daily_slot(self):
         first = self.seed(self.monday + timedelta(hours=9))
         self.seed(self.monday + timedelta(hours=12))
-        candidate = self.monday + timedelta(hours=15)
+        self.seed(self.monday + timedelta(hours=15))
+        self.seed(self.monday + timedelta(hours=18))
+        candidate = self.monday + timedelta(hours=21)
         self.assertEqual(self.submit(candidate).status_code, 400)
         response = self.api.post(reverse("tutoring:session-cancel", args=[first.pk]), {"reason": "Schedule changed"}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.submit(candidate).status_code, 201)
 
     def test_tutor_cancellation_frees_weekly_slot(self):
-        rows = [self.seed(self.monday + timedelta(days=day, hours=hour)) for day in range(3) for hour in (9, 12)]
+        rows = [self.seed(self.monday + timedelta(days=day, hours=hour)) for day in range(3) for hour in (9, 12, 15, 18)]
         candidate = self.monday + timedelta(days=3, hours=9)
         self.assertEqual(self.submit(candidate).status_code, 400)
         self.assertEqual(self.api.post(reverse("tutoring:session-cancel", args=[rows[0].pk]),
@@ -114,6 +122,8 @@ class SessionLimitTests(TutoringFixture):
             sunday = base + timedelta(days=(6 - base.weekday()) % 7)
             self.seed(sunday + timedelta(minutes=15))
             self.seed(sunday + timedelta(hours=12))
+            self.seed(sunday + timedelta(hours=15))
+            self.seed(sunday + timedelta(hours=18))
             self.assertEqual(self.submit((sunday + timedelta(hours=23)).astimezone(ZoneInfo("UTC"))).status_code, 400)
             self.assertEqual(self.submit((sunday + timedelta(days=1)).astimezone(ZoneInfo("UTC"))).status_code, 201)
 
@@ -123,7 +133,7 @@ class SessionLimitTests(TutoringFixture):
             sunday = base + timedelta(days=(6 - base.weekday()) % 7)
             monday = sunday - timedelta(days=6)
             for day in range(3):
-                for hour in (9, 12):
+                for hour in (9, 12, 15, 18):
                     self.seed(monday + timedelta(days=day, hours=hour))
             self.assertEqual(self.submit((sunday + timedelta(hours=23)).astimezone(ZoneInfo("UTC"))).status_code, 400)
             self.assertEqual(self.submit((sunday + timedelta(days=1)).astimezone(ZoneInfo("UTC"))).status_code, 201)
@@ -140,7 +150,7 @@ class SessionLimitConcurrencyTests(TransactionTestCase):
         TutorCourseApproval.objects.create(user=self.tutor, course=self.course2, grade="A",
             supporting_explanation="Self-reported", status="approved")
         monday = future_monday()
-        seeds = [(day, hour) for day in range(2) for hour in (9, 12)] + [(2, 9)] if weekly else [(0, 9)]
+        seeds = [(day, hour) for day in range(2) for hour in (9, 12, 15, 18)] + [(2, 9), (2, 12), (2, 15)] if weekly else [(0, 9), (0, 12), (0, 15)]
         for day, hour in seeds:
             start = monday + timedelta(days=day, hours=hour)
             TutoringSession.objects.create(tutor=self.tutor, course=self.course, topic="Existing", start_at=start,
@@ -152,7 +162,7 @@ class SessionLimitConcurrencyTests(TransactionTestCase):
             try:
                 client = APIClient()
                 client.credentials(HTTP_AUTHORIZATION="Bearer " + str(AccessToken.for_user(self.tutor)))
-                start = monday + (timedelta(days=3 + index, hours=9) if weekly else timedelta(hours=12 + 3 * index))
+                start = monday + (timedelta(days=3 + index, hours=9) if weekly else timedelta(hours=18 + 3 * index))
                 barrier.wait(timeout=10)
                 response = client.post(reverse("tutoring:sessions"), {"course": (self.course, self.course2)[index].pk,
                     "topic": "Last slot", "start_at": start.isoformat(), "end_at": (start + timedelta(minutes=30)).isoformat(),
@@ -165,8 +175,8 @@ class SessionLimitConcurrencyTests(TransactionTestCase):
             results = list(executor.map(submit, range(2)))
         self.assertEqual(sorted(status for status, _ in results), [201, 400])
         error = next(message for status, message in results if status == 400)
-        self.assertIn("6 sessions per Monday-Sunday calendar week" if weekly else "2 sessions per calendar day", error)
-        self.assertEqual(TutoringSession.objects.filter(tutor=self.tutor, status="scheduled").count(), 6 if weekly else 2)
+        self.assertIn("12 sessions per Monday-Sunday calendar week" if weekly else "4 sessions per calendar day", error)
+        self.assertEqual(TutoringSession.objects.filter(tutor=self.tutor, status="scheduled").count(), 12 if weekly else 4)
 
     def test_competing_for_last_daily_slot_across_courses(self):
         self.compete(weekly=False)

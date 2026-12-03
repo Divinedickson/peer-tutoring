@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import AppLink from './AppLink.jsx'
 import CancellationConfirmation from './CancellationConfirmation.jsx'
+import JoinClickStatus from './JoinClickStatus.jsx'
 import AttendanceConfirmation from './AttendanceConfirmation.jsx'
 import TutorMeetingLink from './TutorMeetingLink.jsx'
 import SessionSeats from './SessionSeats.jsx'
@@ -44,7 +45,7 @@ export default function TutorSessions({ auth, signInHref, onSignIn, upcomingOnly
   }
 
   return <section className={upcomingOnly ? 'student-account-page session-history-page' : 'student-account-page tutor-history-page session-history-page'} aria-labelledby="page-title">
-    <SessionHistoryHeader title={upcomingOnly ? 'Upcoming sessions' : 'My Sessions'} timeZone={timeZone} headingRef={heading} showRefresh={Boolean(userId)} refreshLabel="Refresh sessions" refreshDisabled={state.phase === 'loading' || state.pendingCancellation !== null || state.pendingAttendance !== null} onRefresh={history.refresh} />
+    <SessionHistoryHeader title={upcomingOnly ? 'Upcoming sessions' : 'My Sessions'} timeZone={timeZone} headingRef={heading} showRefresh={Boolean(userId)} refreshLabel="Refresh sessions" refreshDisabled={state.phase === 'loading' || state.pendingJoin !== null || state.pendingCancellation !== null || state.pendingAttendance !== null} onRefresh={history.refresh} />
     {!userId ? <div className="student-account-card student-confirmation"><p role="status">{auth.phase === 'checking' ? 'Checking your sign-in…' : 'Sign in to see your tutoring sessions.'}</p>{auth.phase !== 'checking' && <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink>}</div> : <>
       {state.lastAttendance && <p className="student-account-notice" role="status">Your attendance confirmation was saved.</p>}
       {state.lastCancellation && <div className="student-account-notice" role="status"><p>Your session and all its confirmed bookings were cancelled. They remain in history.</p><SessionConfirmationDetails session={state.sessions.find((session) => session.id === state.lastCancellation.id) || {}} timeZone={timeZone} /></div>}
@@ -59,16 +60,17 @@ export default function TutorSessions({ auth, signInHref, onSignIn, upcomingOnly
           <div><dt>Ends ({timeZone})</dt><dd><time dateTime={session.end_at}>{formatLiveSessionTime(session.end_at, timeZone)}</time></dd></div></dl>
         <SessionSeats session={session} />
         <div className="tutor-session-actions">
-          <TutorMeetingLink session={session} timeZone={timeZone} />
+          <TutorMeetingLink session={session} timeZone={timeZone} onJoin={() => history.join(session.id)} disabled={state.pendingJoin !== null || state.pendingCancellation !== null || state.pendingAttendance !== null || state.error?.code === 'signin'} pending={state.pendingJoin === session.id} />
           {upcomingOnly && <AppLink className="application-secondary" href={mySessionsHref} onNavigate={onMySessions}>My Sessions</AppLink>}
         </div>
         {!upcomingOnly && (session.bookings?.length === 0 ? <p className="tutor-history-empty">No student bookings for this session</p> : <section className="tutor-history-bookings" aria-label="Student attendance"><h3>Student bookings</h3>
           {session.bookings === undefined ? <p>Refresh sessions to load attendance details.</p> : session.bookings.map((booking) => <div key={booking.id} className="live-tutor-session">
             <h4>{booking.student_name}</h4><p>Booking status: <span className="live-session-status" data-status={booking.status}>{booking.status}</span></p>
-            <AttendanceConfirmation booking={booking} side="tutor" sessionStatus={session.status} timeZone={timeZone} disabled={state.pendingCancellation !== null || state.pendingAttendance !== null || state.error?.code === 'signin'} pending={state.pendingAttendance === booking.id} onConfirm={() => history.confirmAttendance(booking.id)} />
+            <JoinClickStatus booking={booking} />
+            <AttendanceConfirmation booking={booking} side="tutor" sessionStatus={session.status} timeZone={timeZone} disabled={state.pendingJoin !== null || state.pendingCancellation !== null || state.pendingAttendance !== null || state.error?.code === 'signin'} pending={state.pendingAttendance === booking.id} onConfirm={() => history.confirmAttendance(booking.id)} />
           </div>)}
         </section>)}
-        {canCancelSession(session) && <CancellationConfirmation kind="session" disabled={(state.pendingCancellation !== null || state.pendingAttendance !== null) || state.error?.code === 'signin'} pending={state.pendingCancellation === session.id} onConfirm={(reason) => history.cancel(session.id, reason)} />}
+        {canCancelSession(session) && <CancellationConfirmation kind="session" disabled={(state.pendingJoin !== null || state.pendingCancellation !== null || state.pendingAttendance !== null) || state.error?.code === 'signin'} pending={state.pendingCancellation === session.id} onConfirm={(reason) => history.cancel(session.id, reason)} />}
       </article>)}</div>}
     </>}
   </section>

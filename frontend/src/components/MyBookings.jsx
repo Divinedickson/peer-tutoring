@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import AppLink from './AppLink.jsx'
 import StudentBookingActions from './StudentBookingActions.jsx'
 import AttendanceConfirmation from './AttendanceConfirmation.jsx'
+import JoinClickStatus from './JoinClickStatus.jsx'
 import BookingRating from './BookingRating.jsx'
 import SessionHeading from './SessionHeading.jsx'
 import SessionHistoryHeader from './SessionHistoryHeader.jsx'
@@ -24,7 +25,7 @@ export default function MyBookings({ auth, signInHref, onSignIn }) {
   const heading = useRef(null)
   const feedback = useRef(null)
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-  const busy = state.pendingCancellation !== null || state.pendingAttendance !== null || state.pendingRating !== null
+  const busy = state.pendingJoin !== null || state.pendingCancellation !== null || state.pendingAttendance !== null || state.pendingRating !== null
 
   useEffect(() => { heading.current?.focus() }, [])
   useEffect(() => {
@@ -59,7 +60,8 @@ export default function MyBookings({ auth, signInHref, onSignIn }) {
           <div><dt>Starts</dt><dd><time dateTime={booking.start_at}>{formatLiveSessionTime(booking.start_at, timeZone)}</time></dd></div>
           <div><dt>Ends</dt><dd><time dateTime={booking.end_at}>{formatLiveSessionTime(booking.end_at, timeZone)}</time></dd></div>
           </dl>
-        <StudentBookingActions booking={booking} timeZone={timeZone} disabled={busy || state.error?.code === 'signin'} pending={state.pendingCancellation === booking.id} onCancel={() => history.cancel(booking.id)} />
+        <StudentBookingActions booking={booking} timeZone={timeZone} disabled={busy || state.error?.code === 'signin'} pending={state.pendingCancellation === booking.id} onCancel={() => history.cancel(booking.id)} onJoin={() => history.join(booking.id)} joining={state.pendingJoin === booking.id} />
+        <JoinClickStatus booking={booking} />
         <AttendanceConfirmation booking={booking} side="student" sessionStatus={booking.session_status} timeZone={timeZone} disabled={busy || state.error?.code === 'signin'} pending={state.pendingAttendance === booking.id} onConfirm={() => history.confirmAttendance(booking.id)} />
         <BookingRating booking={booking} disabled={busy || state.error?.code === 'signin'} pending={state.pendingRating === booking.id} onRate={(rating) => history.rate(booking.id, rating)} />
       </article>)}</div>}

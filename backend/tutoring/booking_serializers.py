@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from .bookings import create_booking
 from .attendance_serializers import AttendanceSerializer
+from .join_serializers import JoinClickSerializer
 from .models import Booking, Course, TutoringSession
 from .ratings import rating_eligible
 
@@ -30,7 +31,7 @@ class BookingSubmissionSerializer(serializers.Serializer):
             raise serializers.ValidationError({"session": "Select an available session."}) from None
 
 
-class BookingHistorySerializer(AttendanceSerializer):
+class BookingHistorySerializer(AttendanceSerializer, JoinClickSerializer):
     can_rate = serializers.SerializerMethodField()
 
     def get_can_rate(self, obj):
@@ -66,5 +67,5 @@ class BookingHistorySerializer(AttendanceSerializer):
         model = Booking
         fields = ("id", "session", "status", "session_status", "course", "course_code", "course_title",
                   "tutor", "tutor_name", "topic", "start_at", "end_at", "created_at", "updated_at", "cancelled_at", "meeting_url",
-                  "session_type", "capacity", "rating", "rated_at", "can_rate") + AttendanceSerializer.Meta.fields[1:]
+                  "session_type", "capacity", "rating", "rated_at", "can_rate") + AttendanceSerializer.Meta.fields[1:] + JoinClickSerializer.Meta.fields
         read_only_fields = fields

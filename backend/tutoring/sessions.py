@@ -51,10 +51,10 @@ def require_session_creation_capacity(tutor_id, start_at):
         return datetime.combine(date, time.min, tzinfo=new_york)
 
     scheduled = TutoringSession.objects.filter(tutor_id=tutor_id, status="scheduled")
-    if scheduled.filter(start_at__gte=midnight(day), start_at__lt=midnight(day + timedelta(days=1))).count() >= 2:
-        raise ValidationError("A tutor may schedule at most 2 sessions per calendar day in America/New_York.")
-    if scheduled.filter(start_at__gte=midnight(monday), start_at__lt=midnight(monday + timedelta(days=7))).count() >= 6:
-        raise ValidationError("A tutor may schedule at most 6 sessions per Monday-Sunday calendar week in America/New_York.")
+    if scheduled.filter(start_at__gte=midnight(day), start_at__lt=midnight(day + timedelta(days=1))).count() >= 4:
+        raise ValidationError("A tutor may schedule at most 4 sessions per calendar day in America/New_York.")
+    if scheduled.filter(start_at__gte=midnight(monday), start_at__lt=midnight(monday + timedelta(days=7))).count() >= 12:
+        raise ValidationError("A tutor may schedule at most 12 sessions per Monday-Sunday calendar week in America/New_York.")
 
 
 def valid_tutor_sessions():

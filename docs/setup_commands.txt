@@ -2186,3 +2186,45 @@ combined link confirmation, existing-account login, desktop/mobile Sign out
 hover/focus in both themes, and real Courses search/filter/refresh including
 a course with no available tutor session. See frontend/docs/backend-handoff.md.
 - git diff --check: passed for this update.
+
+
+Session limits and Join clicks (December 2026)
+--------------------------------------------
+The current tutor creation limits supersede the historical 2/day and 6/week
+notes above: 4 scheduled sessions per New York calendar day and 12 per
+Monday-Sunday week. Cancelled sessions do not count; all courses share the
+same limits. Calendar boundaries, DST handling, tutor-row locking, session
+duration, and the 15-minute commitment gap are unchanged.
+
+New authenticated POST actions (empty JSON object):
+- /api/tutoring/bookings/<id>/join/ -- only the booked student.
+- /api/tutoring/sessions/<id>/join/ -- only the session's tutor.
+Both recheck the existing authorization and start-inclusive/end-exclusive join
+window. They record the first server time, preserve it on repeat clicks, and
+return the authorized meeting URL. The tutor's timestamp belongs to the session;
+each student's timestamp belongs to their booking. History/roster display
+"Both clicked Join" per booking independently of attendance confirmation.
+
+Migration: tutoring.0010_join_clicks, two nullable timestamp fields, generated
+and reviewed. No development migration was applied. Before browser checks:
+  cd backend
+  pipenv run python manage.py migrate
+
+Pending manual checks: use a fresh one-on-one and a group session during their
+join window. Click Join meeting as one participant, then the other; refresh both
+histories to check the per-booking status. Repeat clicks and confirm the saved
+times stay the same. Check a second group student independently, outside-window
+rejection, and the unchanged after-session attendance/rating actions. Allow the
+meeting tab to open; click tracking does not prove presence in Google Meet.
+
+Verification results for this change:
+- pipenv run python manage.py test tutoring --noinput: 224 tests passed on the
+  separate PostgreSQL test database, including limit boundaries, races, Join
+  eligibility/window checks, group independence, and history refresh.
+- pipenv run python manage.py check: no issues.
+- pipenv run python manage.py makemigrations --check --dry-run: no changes.
+- pipenv run python manage.py migrate --plan: only tutoring.0010_join_clicks
+  pending; not applied to development.
+- npm test: 317 tests passed.
+- Changed-file ESLint, npm run build, and git diff --check: passed.
+- Live browser checks remain pending.

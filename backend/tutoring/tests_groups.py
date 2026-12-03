@@ -257,24 +257,25 @@ class GroupSessionTests(TutoringFixture):
         self.assertEqual(self.book(second, self.students[1]).status_code, 201)
 
     def test_groups_count_as_one_session_toward_daily_and_weekly_limits(self):
-        # Two groups fill the daily limit even if none of their seats are taken.
-        self.session()
-        self.session(start_at=self.start + timedelta(hours=3), end_at=self.start + timedelta(hours=4))
-        start = self.start + timedelta(hours=6)
+        # Four groups fill the daily limit even if none of their seats are taken.
+        self.start = future_monday() + timedelta(hours=8)
+        for hour in (0, 2, 4, 6):
+            self.session(start_at=self.start + timedelta(hours=hour), end_at=self.start + timedelta(hours=hour + 1))
+        start = self.start + timedelta(hours=8)
         response = self.create(session_type="group", start_at=start.isoformat(), end_at=(start + timedelta(hours=1)).isoformat())
         self.assertEqual(response.status_code, 400)
-        self.assertIn("2 sessions per calendar day", str(response.data))
+        self.assertIn("4 sessions per calendar day", str(response.data))
         # Deterministic local Monday avoids crossing a week between seed dates.
         TutoringSession.objects.all().delete()
         monday = future_monday()
         for day in range(3):
-            for hour in (9, 12):
+            for hour in (9, 12, 15, 18):
                 start = monday + timedelta(days=day, hours=hour)
                 self.session(start_at=start, end_at=start + timedelta(hours=1))
         start = monday + timedelta(days=3, hours=9)
         response = self.create(session_type="group", start_at=start.isoformat(), end_at=(start + timedelta(hours=1)).isoformat())
         self.assertEqual(response.status_code, 400)
-        self.assertIn("6 sessions per Monday-Sunday calendar week", str(response.data))
+        self.assertIn("12 sessions per Monday-Sunday calendar week", str(response.data))
 
     def test_group_browse_query_count_does_not_grow_per_session_or_booking(self):
         self.session()
@@ -360,7 +361,7 @@ class GroupMigrationTests(TransactionTestCase):
             meeting_url="https://meet.google.com/migration-placeholder")
         booking = old_apps.get_model("tutoring", "Booking").objects.create(student=student, session=session)
         MigrationExecutor(connection).migrate([GROUP_MIGRATION])
-        current = TutoringSession.objects.get(pk=session.pk)
+        current = TutoringSession.objects.only("id", "session_type").get(pk=session.pk)
         self.assertEqual((current.session_type, current.capacity), ("one_on_one", 1))
         group_apps = MigrationExecutor(connection).loader.project_state([GROUP_MIGRATION]).apps
         self.assertEqual(group_apps.get_model("tutoring", "Booking").objects.get(pk=booking.pk).status, "confirmed")

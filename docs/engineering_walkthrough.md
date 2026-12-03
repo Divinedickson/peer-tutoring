@@ -565,13 +565,13 @@ Here `gap` is 15 minutes. Exactly 15 minutes is allowed; 14 minutes 59 seconds i
 
 #### Daily and weekly creation limits
 
-Creation allows **at most 2 scheduled sessions per tutor per calendar day and 6 per calendar week**, across all courses. [require_session_creation_capacity()](../backend/tutoring/sessions.py) converts the proposed `start_at` to `America/New_York`; that local date determines the day and its Monday-through-Sunday week. The timezone in the request or the UTC date does not select a different bucket. Sessions count by their start, even if they end on another day/week. Only scheduled tutor sessions count; cancelled sessions are excluded. Student bookings still affect conflict checks but do not consume these tutor-session limits.
+Creation allows **at most 4 scheduled sessions per tutor per calendar day and 12 per calendar week**, across all courses. [require_session_creation_capacity()](../backend/tutoring/sessions.py) converts the proposed `start_at` to `America/New_York`; that local date determines the day and its Monday-through-Sunday week. The timezone in the request or the UTC date does not select a different bucket. Sessions count by their start, even if they end on another day/week. Only scheduled tutor sessions count; cancelled sessions are excluded. Student bookings still affect conflict checks but do not consume these tutor-session limits.
 
 The helper builds local-midnight boundaries for the selected date, the next date, Monday, and the next Monday, then counts rows using inclusive starts and exclusive ends. Each boundary is constructed from its calendar date in New York, so daylight-saving changes do not turn a calendar day/week into a fixed 24/168-hour window. Existing scheduled records in the bucket count even when their start has passed; this is a calendar limit, not a rolling future-only count.
 
-Both counts happen inside creation's existing `transaction.atomic()` after the tutor user row is locked and before saving. Competing requests for the same tutor, including different courses, wait on that row and recount committed sessions. The original course-before-user lock order stays intact. At capacity, the API returns a controlled 400 naming either the 2-session daily limit or the 6-session Monday-Sunday weekly limit in America/New_York. If both are full, the daily error is returned first. Duration remains 30–90 minutes inclusive and the gap remains at least 15 minutes. Tutor session cancellation releases a capacity slot; cancelling a student's booking alone does not cancel the session or release a tutor-session slot. Existing over-limit data is retained; creation is rejected until its proposed bucket has capacity. No model changes or migration are needed.
+Both counts happen inside creation's existing `transaction.atomic()` after the tutor user row is locked and before saving. Competing requests for the same tutor, including different courses, wait on that row and recount committed sessions. The original course-before-user lock order stays intact. At capacity, the API returns a controlled 400 naming either the 4-session daily limit or the 12-session Monday-Sunday weekly limit in America/New_York. If both are full, the daily error is returned first. Duration remains 30–90 minutes inclusive and the gap remains at least 15 minutes. Tutor session cancellation releases a capacity slot; cancelling a student's booking alone does not cancel the session or release a tutor-session slot. Existing over-limit data is retained; creation is rejected until its proposed bucket has capacity. No model changes or migration are needed.
 
-**Pending manual Insomnia checks:** with an eligible approved tutor, create two nonconflicting sessions on one New York date, then confirm a third returns the daily-limit error. Spread six sessions over a Monday-Sunday week (at most two per day) and confirm a seventh on another date returns the weekly-limit error. Check equivalent timestamps with different offsets, New York midnight/Monday boundaries, and tutor cancellation allowing a replacement. These are instructions, not user-confirmed results. Keep tokens and meeting URLs private.
+**Pending manual Insomnia checks:** with an eligible approved tutor, create four nonconflicting sessions on one New York date, then confirm a fifth returns the daily-limit error. Spread twelve sessions over a Monday-Sunday week (at most four per day) and confirm a thirteenth on another date returns the weekly-limit error. Check equivalent timestamps with different offsets, New York midnight/Monday boundaries, and tutor cancellation allowing a replacement. These are instructions, not user-confirmed results. Keep tokens and meeting URLs private.
 
 #### Google Meet URL validation and privacy
 
@@ -923,3 +923,39 @@ React [BrowseCourses.jsx](../frontend/src/components/BrowseCourses.jsx) now uses
 The [Header](../frontend/src/components/Header.jsx) now applies the shared secondary action from [buttons.css](../frontend/src/buttons.css) to Sign out, retaining its original auth flow. Shared light/dark tokens supply hover, text/border and focus colors; the button is full-width and disabled during submission. Live desktop/mobile checks for this update remain pending.
 
 At this checkpoint, the focused backend suite passed **115 tests**, the full backend suite **342 tests** on the separate test database, frontend **251 tests**, the production build, `git diff --check` and Django system/migration-drift checks passed. New tests establish the retired registration route's 404, one combined-verification message and both saved flags from its link, existing account-only verification/login, and course visibility without sessions. Existing combined-signup tests still cover replay, invalid/expired/reused tokens, rollback and resend. Changed-file lint reports only two existing App warnings; full lint retains three existing errors and three warnings. No migration is needed. These automated results do not claim live browser or inbox verification; follow the pending checklist in [backend-handoff.md](../frontend/docs/backend-handoff.md).
+
+
+### Join clicks and attendance
+
+The existing Join meeting action now posts an empty object to
+`/api/tutoring/bookings/<id>/join/` for a student, or
+`/api/tutoring/sessions/<id>/join/` for the tutor. Django rechecks ownership,
+current eligibility/approval, scheduled status, and `start_at <= now < end_at`
+before recording the first click and returning the meeting URL. The tutor cannot
+join an expired unbooked session. The service follows the existing course, sorted
+user rows, session, then booking lock order; repeated/concurrent clicks retain
+the first timestamp.
+
+`TutoringSession.tutor_join_clicked_at` records the tutor's session-level click.
+`Booking.student_join_clicked_at` records each student's click independently.
+Private booking history and the tutor-only roster expose both timestamps and
+`both_join_clicked`; the cards display **Both clicked Join** when both exist.
+A group student's booking can therefore remain one-sided while another is complete.
+A student booking after the tutor joins uses that same tutor timestamp.
+
+React records the click through its account-scoped API client before navigating
+the reserved meeting tab, reloads history, and ignores late results after an
+account switch. These are click records, not evidence of attendance in Google
+Meet. The separate after-session attendance confirmations and rating rules are
+unchanged. Opening a copied meeting URL outside StudyCircle cannot record a click.
+Migration `tutoring.0010_join_clicks` is generated and reviewed, but development
+application and live browser checks are pending. Existing rows start with null
+click timestamps.
+
+Automated checks for this change passed: 224 tutoring tests against the separate
+PostgreSQL test database, 317 frontend tests, changed-file lint, production build,
+Django system and migration-drift checks, and whitespace validation. Coverage
+includes allowing the fourth daily/twelfth weekly session, rejecting the next,
+concurrent last-slot requests, both Join orders, repeated/concurrent clicks,
+per-student group state, and saved status after history reload. Browser checks
+remain pending after applying the new migration locally.
