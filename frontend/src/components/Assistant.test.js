@@ -21,15 +21,18 @@ test('private assistant guard, ordered plain-text chat and retry UI', async () =
     assert.equal(assistantAccess({ phase: 'authenticated', user: { id: 1 } }), 'allowed')
     const initial = { question: '', messages: [], error: '', pending: false, failed: null }
     const render = (patch) => renderToStaticMarkup(createElement(AssistantForm, { state: { ...initial, ...patch } }))
-    assert.match(render({}), /How do I become a tutor/)
+    for (const prompt of ['What tutoring sessions are available?', 'Find a Python tutor', 'How do I book a session?']) {
+      assert.ok(render({}).includes(`>${prompt}</button>`))
+    }
     assert.match(render({}), /aria-label="Send message" disabled=""/)
     assert.match(render({}), /<textarea/)
     assert.match(render({}), /Hi! I can help you find tutoring sessions, learn how to book, or learn how to become a tutor/)
     assert.match(render({}), /Try asking/)
-    assert.match(render({}), /Find tutoring sessions/)
     assert.doesNotMatch(render({}), /TEST101/)
     assert.match(render({}), /Shift\+Enter for a new line/)
     assert.match(render({ pending: true }), /Assistant is thinking/)
+    assert.match(render({ question: 'Hello' }), /<span>Send<\/span>/)
+    assert.match(render({ pending: true }), /<span>Sending<\/span>/)
     assert.match(render({ error: 'Failed', failed: 'question' }), /Retry reply/)
     const html = render({ messages: [{ id: 1, role: 'student', text: 'first' }, { id: 2, role: 'assistant', text: '<script>unsafe()</script>' }] })
     assert.match(html, /assistant-message-student/)
@@ -37,7 +40,18 @@ test('private assistant guard, ordered plain-text chat and retry UI', async () =
     assert.match(html, /&lt;script&gt;/)
     assert.doesNotMatch(html, /<script>/)
     assert.doesNotMatch(html, /Try asking/)
+    assert.doesNotMatch(html, /What tutoring sessions are available\?|Find a Python tutor|How do I book a session\?/)
     assert.ok(html.indexOf('first') < html.indexOf('&lt;script&gt;'))
+    const longReply = '1. CS101 - Python\nTutor: Example Tutor\nStarts: tomorrow at 3 p.m.\n\n2. CS201 - Data structures\nTutor: Another Tutor\nStarts: Friday at 2 p.m.\n\n' + 'Session details remain plain text. '.repeat(30)
+    const longHtml = render({ messages: [
+      { id: 1, role: 'student', text: 'Find a Python tutor' },
+      { id: 2, role: 'assistant', text: longReply },
+      { id: 3, role: 'student', text: 'How do I book?' },
+      { id: 4, role: 'assistant', text: 'Open Find a Tutor.' },
+    ] })
+    assert.ok(longHtml.includes(longReply))
+    assert.ok(longHtml.indexOf(longReply) < longHtml.indexOf('Open Find a Tutor.'))
+    assert.equal((longHtml.match(/class="assistant-message assistant-message-/g) || []).length, 4)
     const { default: Header } = await server.ssrLoadModule('/src/components/Header.jsx')
     const props = { activePage: 'assistant', hrefForPage: (page) => `/${page}`, motion: {}, theme: {} }
     for (const phase of ['checking', 'anonymous']) {

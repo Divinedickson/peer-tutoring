@@ -28,16 +28,15 @@ export function AssistantForm({ state, onQuestionChange, onSend, onRetry, open =
     }} role="log" aria-label="Conversation" aria-live="polite" tabIndex={0}>
       {!state.messages.length && <div className="assistant-welcome"><div className="assistant-message assistant-message-assistant"><p>Hi! I can help you find tutoring sessions, learn how to book, or learn how to become a tutor.</p></div>
         <h3>Try asking</h3>
-        <div className="assistant-starters">{['Find tutoring sessions', 'How do I book a tutoring session?', 'How do I become a tutor?'].map((question) =>
+        <div className="assistant-starters">{['What tutoring sessions are available?', 'Find a Python tutor', 'How do I book a session?'].map((question) =>
           <button className="application-secondary" type="button" key={question} onClick={() => { onQuestionChange(question); onSend() }}>{question}</button>)}</div>
       </div>}
       {state.messages.map((message) => <div key={message.id} className={`assistant-message assistant-message-${message.role}`}>
         <span>{message.role === 'student' ? 'You' : 'StudyCircle Assistant'}</span><p>{message.text}</p>
       </div>)}
-      {state.pending && <p className="assistant-waiting" role="status">Assistant is thinking...</p>}
-
     </div>
     {showJump && <button className="assistant-jump application-secondary" type="button" onClick={jump}>Jump to latest</button>}
+    {state.pending && <p className="assistant-waiting" role="status">Assistant is thinking...</p>}
     {state.error && <div className="assistant-feedback"><p className="student-account-error" role="alert">{state.error}</p><button className="application-secondary" type="button" onClick={onRetry} disabled={state.pending}>Retry reply</button></div>}
     <form className="assistant-composer" onSubmit={(event) => { event.preventDefault(); if (!blocked && state.question.trim()) onSend() }}>
       <label className="assistant-sr-only" htmlFor={id}>Your question</label>
@@ -45,6 +44,7 @@ export function AssistantForm({ state, onQuestionChange, onSend, onRetry, open =
         aria-describedby={`${id}-hint`} onKeyDown={(event) => handleAssistantEnter(event, blocked, state.question, onSend)} onChange={(event) => onQuestionChange(event.target.value)} />
       <button className="application-primary assistant-send" type="submit" aria-label={state.pending ? 'Sending message' : 'Send message'} disabled={blocked || !state.question.trim()}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7M12 5v15" /></svg>
+        <span>{state.pending ? 'Sending' : 'Send'}</span>
       </button></div>
       <small id={`${id}-hint`}>Enter to send &middot; Shift+Enter for a new line</small>
     </form>
