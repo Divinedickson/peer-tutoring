@@ -65,12 +65,13 @@ export default function BecomeTutor({ auth, signInHref, onSignIn, schoolStatusHr
         </div>
         <h2>Your course applications</h2>
         {!state.applications.length && <p role="status">You have no course applications yet.</p>}
-        <div className="live-session-list">{state.applications.map((application) => {
+        <div className="tutor-application-list">{state.applications.map((application) => {
           const course = state.courses.find((item) => item.id === application.course)
-          return <article key={application.id} className="student-account-card live-session-card">
-            <p className="booking-eyebrow">Tutor application</p><h3>{course ? `${course.code} - ${course.title}` : 'Course details unavailable'}</h3>
-            <dl><div><dt>Status</dt><dd>{labels[application.status]}</dd></div><div><dt>Grade earned</dt><dd>{application.grade}</dd></div><div><dt>Submitted ({timeZone})</dt><dd>{formatLiveSessionTime(application.submitted_at, timeZone)}</dd></div>{application.reviewed_at && <div><dt>Reviewed ({timeZone})</dt><dd>{formatLiveSessionTime(application.reviewed_at, timeZone)}</dd></div>}</dl>
+          return <article key={application.id} className="student-account-card tutor-application-card">
+            <header className="tutor-application-card-heading"><h3>{course ? `${course.code} - ${course.title}` : 'Course details unavailable'}</h3><span className="live-session-status" data-status={application.status}>{labels[application.status]}</span></header>
+            <p className="tutor-application-details"><span>Grade earned: {application.grade}</span><span>Submitted <time dateTime={application.submitted_at}>{formatLiveSessionTime(application.submitted_at, timeZone)}</time> ({timeZone})</span></p>
             <p><strong>Your explanation:</strong> {application.supporting_explanation}</p>{application.review_note && <p><strong>Review note:</strong> {application.review_note}</p>}
+            {application.reviewed_at && <p className="tutor-application-details"><span>Reviewed <time dateTime={application.reviewed_at}>{formatLiveSessionTime(application.reviewed_at, timeZone)}</time> ({timeZone})</span></p>}
             {application.status === 'approved' && <AppLink className="application-primary" href={createSessionHref} onNavigate={onCreateSession}>Create session</AppLink>}
           </article>
         })}</div>

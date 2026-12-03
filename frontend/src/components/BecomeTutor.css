@@ -13,6 +13,17 @@
 .student-account-notice.tutor-application-success { margin-bottom: 18px; }
 .tutor-application-success h2 { margin: 0 0 4px; font-size: .9375rem; line-height: 1.4; }
 .student-account-notice.tutor-application-success p { margin: 0; }
+.tutor-application-list { display: grid; gap: 12px; align-items: start; }
+.student-account-card.tutor-application-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; padding: 16px; overflow-wrap: anywhere; }
+.tutor-application-card-heading { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px 12px; }
+.tutor-application-card-heading h3 { flex: 1 1 240px; min-width: 0; margin: 0; font-size: var(--font-card-title); line-height: 1.4; font-weight: 600; letter-spacing: -.02em; }
+.tutor-application-card-heading .live-session-status { flex-shrink: 0; margin-left: auto; }
+.tutor-application-card .live-session-status[data-status='pending'] { background: var(--color-warning-soft); color: var(--color-warning); }
+.tutor-application-card .live-session-status[data-status='approved'] { background: var(--color-success-soft); color: var(--color-success); }
+.tutor-application-card .live-session-status[data-status='rejected'] { background: var(--color-danger-soft); color: var(--color-danger); }
+.tutor-application-card > p { margin: 0; font-size: .875rem; line-height: 1.6; }
+.tutor-application-card .tutor-application-details { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--color-text-muted); font-size: .8125rem; }
+.tutor-application-card > .application-primary { align-self: flex-start; max-width: 100%; white-space: normal; }
 .application-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; align-items: start; gap: 28px; }
 .application-form-card { min-width: 0; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); }
 .application-progress { display: flex; gap: 10px; margin: 0; padding: 22px 28px; border-bottom: 1px solid var(--color-border); list-style: none; }
