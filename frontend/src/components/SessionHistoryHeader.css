@@ -1,0 +1,10 @@
+.student-account-page.session-history-page { margin-top: 12px; }
+.session-history-page .session-history-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; max-width: none; margin-bottom: 18px; }
+.session-history-header > div { min-width: 0; }
+.session-history-page .session-history-header h1 { margin: 0; }
+.session-history-page .session-history-header p { margin: 6px 0 0; font-size: .875rem; overflow-wrap: anywhere; }
+.session-history-header > button { flex-shrink: 0; }
+@media (max-width: 560px) {
+  .student-account-page.session-history-page { margin-top: 8px; }
+  .session-history-header > div { flex-basis: 100%; }
+}

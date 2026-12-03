@@ -5,6 +5,7 @@ import AttendanceConfirmation from './AttendanceConfirmation.jsx'
 import TutorMeetingLink from './TutorMeetingLink.jsx'
 import SessionSeats from './SessionSeats.jsx'
 import SessionHeading from './SessionHeading.jsx'
+import SessionHistoryHeader from './SessionHistoryHeader.jsx'
 import SessionConfirmationDetails from './SessionConfirmationDetails.jsx'
 import useMeetingHistoryRefresh from '../hooks/useMeetingHistoryRefresh.js'
 import { authClient } from '../services/authClient.js'
@@ -42,10 +43,9 @@ export default function TutorSessions({ auth, signInHref, onSignIn, upcomingOnly
     onSignIn()
   }
 
-  return <section className={upcomingOnly ? 'student-account-page' : 'student-account-page tutor-history-page'} aria-labelledby="page-title">
-    <div className="student-account-intro"><span className="booking-eyebrow">Your tutoring</span><h1 id="page-title" tabIndex={-1} ref={heading}>{upcomingOnly ? 'Upcoming sessions' : 'My Sessions'}</h1><p>{upcomingOnly ? 'Your upcoming and in-progress tutoring sessions.' : 'Sessions you offer as a tutor, including expired and cancelled sessions.'} Times are shown in <strong>{timeZone}</strong>.</p></div>
+  return <section className={upcomingOnly ? 'student-account-page session-history-page' : 'student-account-page tutor-history-page session-history-page'} aria-labelledby="page-title">
+    <SessionHistoryHeader title={upcomingOnly ? 'Upcoming sessions' : 'My Sessions'} timeZone={timeZone} headingRef={heading} showRefresh={Boolean(userId)} refreshLabel="Refresh sessions" refreshDisabled={state.phase === 'loading' || state.pendingCancellation !== null || state.pendingAttendance !== null} onRefresh={history.refresh} />
     {!userId ? <div className="student-account-card student-confirmation"><p role="status">{auth.phase === 'checking' ? 'Checking your sign-in…' : 'Sign in to see your tutoring sessions.'}</p>{auth.phase !== 'checking' && <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink>}</div> : <>
-      <div className="live-session-toolbar"><p>Your saved tutoring history. Upcoming scheduled sessions can be cancelled with a reason.</p><button className="application-secondary" type="button" disabled={state.phase === 'loading' || (state.pendingCancellation !== null || state.pendingAttendance !== null)} onClick={history.refresh}>Refresh sessions</button></div>
       {state.lastAttendance && <p className="student-account-notice" role="status">Your attendance confirmation was saved.</p>}
       {state.lastCancellation && <div className="student-account-notice" role="status"><p>Your session and all its confirmed bookings were cancelled. They remain in history.</p><SessionConfirmationDetails session={state.sessions.find((session) => session.id === state.lastCancellation.id) || {}} timeZone={timeZone} /></div>}
       {state.error && <div className="student-account-error" tabIndex={-1} ref={feedback} role="alert"><p>{state.error.message}</p>{Object.entries(state.error.fields || {}).map(([field, message]) => <p key={field}>{message}</p>)}{state.error.code === 'signin' && <AppLink href={signInHref} onNavigate={signInAgain}>Sign in again</AppLink>}</div>}

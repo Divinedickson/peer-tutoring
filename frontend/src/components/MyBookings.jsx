@@ -4,6 +4,7 @@ import StudentBookingActions from './StudentBookingActions.jsx'
 import AttendanceConfirmation from './AttendanceConfirmation.jsx'
 import BookingRating from './BookingRating.jsx'
 import SessionHeading from './SessionHeading.jsx'
+import SessionHistoryHeader from './SessionHistoryHeader.jsx'
 import SessionConfirmationDetails from './SessionConfirmationDetails.jsx'
 import useMeetingHistoryRefresh from '../hooks/useMeetingHistoryRefresh.js'
 import { authClient } from '../services/authClient.js'
@@ -38,10 +39,9 @@ export default function MyBookings({ auth, signInHref, onSignIn }) {
     onSignIn()
   }
 
-  return <section className="student-account-page my-bookings-page" aria-labelledby="page-title">
-    <div className="student-account-intro"><span className="booking-eyebrow">Your learning</span><h1 id="page-title" tabIndex={-1} ref={heading}>My Bookings</h1><p>Your saved bookings, including past and cancelled sessions. Times are shown in <strong>{timeZone}</strong>.</p></div>
+  return <section className="student-account-page my-bookings-page session-history-page" aria-labelledby="page-title">
+    <SessionHistoryHeader title="My Bookings" timeZone={timeZone} headingRef={heading} showRefresh={Boolean(userId)} refreshLabel="Refresh bookings" refreshDisabled={state.phase === 'loading' || busy} onRefresh={history.refresh} />
     {!userId ? <div className="student-account-card student-confirmation"><p role="status">{auth.phase === 'checking' ? 'Checking your sign-in…' : 'Sign in to see your bookings.'}</p>{auth.phase !== 'checking' && <AppLink href={signInHref} onNavigate={onSignIn}>Sign in</AppLink>}</div> : <>
-      <div className="live-session-toolbar"><p>Meeting links appear when access is available for your booking.</p><button className="application-secondary" type="button" disabled={state.phase === 'loading' || busy} onClick={history.refresh}>Refresh bookings</button></div>
       {state.lastRating && <p className="student-account-notice" role="status">Your {state.lastRating.rating}/5 star rating was saved.</p>}
       {state.lastAttendance && <p className="student-account-notice" role="status">Your attendance confirmation was saved.</p>}
       {state.lastCancellation && <div className="student-account-notice" role="status"><p>Your booking was cancelled. It remains in your history without meeting access.</p><SessionConfirmationDetails session={state.bookings.find((booking) => booking.id === state.lastCancellation.id) || {}} timeZone={timeZone} /></div>}
