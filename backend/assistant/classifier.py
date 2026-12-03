@@ -22,6 +22,7 @@ ACTIONS = (
     "start_search", "browse_sessions", "refine_search", "provide_course_name", "select_course",
     "dismiss_search", "clarify", "clarify_time", "session_time",
     "become_tutor", "book_session", "rank_tutors", "greeting", "thanks",
+    "booking_status", "meeting_link", "join_window", "cancel_booking", "confirm_attendance", "application_pending", "pending_status",
     "unsupported_app", "off_topic",
 )
 ACTION_FIELDS = {"action", "course_code", "candidate_index", "session_index", "date", "time_from", "time_until"}
@@ -139,6 +140,15 @@ def classify_question(message, context=None):
             "An explicit day or time window is a scheduling refinement; an explicit intention to return another time is dismissal. "
             "clarify: the intended action, selection or date is genuinely unclear; do not invent a choice. "
             "become_tutor: instructions to apply to teach. book_session: procedural instructions to reserve a place, not session discovery. "
+            "Interpret paraphrases, informal grammar and spelling mistakes by meaning. "
+            "booking_status: where to check whether a reservation succeeded, including questions about the user's own booking. "
+            "meeting_link: where to find a booking's Google Meet or Join meeting link. "
+            "join_window: when or why joining is allowed; use guidance_topic=meeting for short follow-ups about not being able to join. "
+            "cancel_booking: how or when a student may cancel their booking. confirm_attendance: how or when to confirm attendance. "
+            "application_pending: meaning of a pending tutor application when the message explicitly names an application. "
+            "pending_status: meaning of Pending without an explicit application; Django uses guidance_topic to answer or clarify. "
+            "Use assistant_question to interpret a reply identifying where Pending appears. Attendance pending is not application pending. "
+            "These guidance actions give general help, never claim to know the user's actual status and have all other fields null. "
             "rank_tutors: compare recorded tutor ratings for a subject, not availability. "
             "greeting/thanks: standalone social messages. unsupported_app: other StudyCircle questions. off_topic: unrelated requests. "
             "A request naming a new subject overrides previous candidates. Extract only a course name/code literally present in the message "

@@ -10,6 +10,7 @@ class CourseIdField(serializers.IntegerField):
 
 
 class SearchContextSerializer(serializers.Serializer):
+    guidance_topic = serializers.ChoiceField(choices=("booking", "meeting", "attendance", "tutor_application"), required=False)
     candidate_course_ids = serializers.ListField(child=CourseIdField(min_value=1, max_value=9223372036854775807), max_length=10, default=list)
     displayed_session_ids = serializers.ListField(child=CourseIdField(min_value=1, max_value=9223372036854775807), max_length=3, default=list)
     awaiting_session_reference = serializers.BooleanField(default=False)

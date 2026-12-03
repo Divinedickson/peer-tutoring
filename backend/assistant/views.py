@@ -33,10 +33,27 @@ APPROVED_REPLIES = {
         "Choose an available session and select Book session. "
         "After confirmation, you can find it in My Bookings."
     ),
+    "booking_status": "Open My Bookings and find the course, topic and time you booked. A Confirmed booking status means it went through. If it isn't listed, refresh bookings to check.",
+    "meeting_link": "Open the relevant booking in My Bookings. Join meeting appears from the scheduled start until the session ends, when your booking is confirmed and meeting access is still eligible. Before then, check the Join available at time shown on the booking.",
+    "join_window": "You can join from the scheduled start until just before the end. Your booking must be confirmed and the session scheduled; both you and the tutor must remain verified and eligible, with the tutor approved for that active course. Check the time in My Bookings and refresh bookings when it starts.",
+    "cancel_booking": "Open My Bookings, choose Cancel booking on your confirmed booking, and confirm. You can cancel before the scheduled end, even if your university eligibility has changed. The cancelled booking stays in your history.",
+    "confirm_attendance": "After the session ends, open My Bookings and select Confirm attendance on your confirmed booking. Cancelled bookings or sessions cannot be confirmed. The tutor confirms separately; attendance is complete once both have confirmed.",
+    "application_pending": "Pending means your tutor application is awaiting admin review. Open Become a Tutor and check Your course applications for its status. You can create sessions for that course after approval.",
+}
+GUIDANCE_TOPICS = {
+    "become_tutor": "tutor_application", "application_pending": "tutor_application",
+    "book_session": "booking", "booking_status": "booking", "cancel_booking": "booking",
+    "meeting_link": "meeting", "join_window": "meeting", "confirm_attendance": "attendance",
 }
 EXACT_QUESTIONS = {
     "how do i become a tutor?": "become_tutor",
     "how do i book a tutoring session?": "book_session",
+    "how i know if my booking went through?": "booking_status",
+    "where's my google meet link?": "meeting_link",
+    "why can't i join yet?": "join_window",
+    "can i cancel my booking?": "cancel_booking",
+    "how do i confirm my attendance?": "confirm_attendance",
+    "what does pending mean?": "pending_status",
 }
 
 
@@ -58,6 +75,7 @@ class ChatView(APIView):
         message = serializer.validated_data["message"]
         self.message = message
         self.context = dict(serializer.validated_data.get("context", {}))
+        self.guidance_topic = self.context.get("guidance_topic")
         self.displayed_session_ids = self.context.get("displayed_session_ids", [])
         self.awaiting_session_reference = self.context.get("awaiting_session_reference", False)
         self.zone = ZoneInfo(self.context.get("timezone", "UTC"))
@@ -77,7 +95,7 @@ class ChatView(APIView):
         # including time preferences and dismissals, reaches it with context.
         if re.fullmatch(r"(?:the\s+)?(?:first|second|third|fourth|fifth|\d+)(?:\s+one)?", message, re.IGNORECASE):
             return self.local_response(request, message)
-        if message.casefold() in EXACT_QUESTIONS:
+        if message.casefold().replace("’", "'") in EXACT_QUESTIONS:
             return self.local_response(request, message)
         if re.fullmatch(r"[A-Za-z]{1,12}[- ]?\d{1,6}[A-Za-z]?", message):
             self.clear_search()
@@ -101,6 +119,7 @@ class ChatView(APIView):
             "search_active": self.search_active,
             "broad_search": self.broad_search,
             "assistant_question": self.context.get("last_question"),
+            "guidance_topic": self.guidance_topic,
             "awaiting_course_name": self.awaiting_course_name, "unknown_course": self.unknown_course,
             "candidates": [{"code": courses[pk].code, "title": courses[pk].title} if pk in courses else None for pk in ids],
             "displayed_sessions": [{"course_code": sessions[pk].course.code, "course_title": sessions[pk].course.title,
@@ -115,6 +134,7 @@ class ChatView(APIView):
         return self.execute_action(request, action)
 
     def clear_search(self):
+        self.guidance_topic = None
         self.day = self.time_from = self.time_until = None
         self.awaiting_course_name, self.unknown_course = False, None
         self.search_active = False
@@ -128,6 +148,10 @@ class ChatView(APIView):
 
     def execute_action(self, request, decision):
         action = decision["action"]
+        if action in GUIDANCE_TOPICS or action == "pending_status":
+            return self.guidance_reply(action)
+        if action not in ("greeting", "thanks", "clarify"):
+            self.guidance_topic = None
         if action == "session_time":
             return self.session_time(request, decision["session_index"], decision["date"])
         if action == "dismiss_search":
@@ -211,7 +235,7 @@ class ChatView(APIView):
         # intact. Full matching prevents a named course from becoming unfiltered.
         broad_message = " ".join(message.casefold().split()).rstrip(" .!?,;:/\\…")
         broad = re.fullmatch(
-            r"(?:find tutoring sessions|what are available tutoring sessions|"
+            r"(?:find tutoring sessions|find available tutors|what are available tutoring sessions|"
             r"what tutoring sessions are available|show me available tutoring sessions|"
             r"any course(?:\s*,?\s*please)?|show me what[’']s available)"
             r"(?: for (?P<course>.+))?", broad_message,
@@ -259,14 +283,22 @@ class ChatView(APIView):
         search = re.fullmatch(r"find sessions for\s+(.+)", message, flags=re.IGNORECASE)
         if search:
             return self.search_sessions(request, search.group(1).strip())
-        choice = EXACT_QUESTIONS.get(message.casefold())
+        choice = EXACT_QUESTIONS.get(message.casefold().replace("’", "'"))
         if (choice is None and self.awaiting_course_name and len(message) <= 100
                 and re.fullmatch(r"[\w +&'-]+", message)
                 and not re.match(r"(?:who|what|how|can|could|find|show|help)\b", message, re.IGNORECASE)):
             return self.search_sessions(request, message, full_name=True)
         if choice:
-            return self.reply(APPROVED_REPLIES[choice])
+            return self.guidance_reply(choice)
         return None
+
+    def guidance_reply(self, action):
+        if action == "pending_status":
+            if self.guidance_topic != "tutor_application":
+                return self.reply("Where do you see Pending: on a tutor application, attendance confirmation, or somewhere else?")
+            action = "application_pending"
+        self.guidance_topic = GUIDANCE_TOPICS.get(action)
+        return self.reply(APPROVED_REPLIES[action])
 
     def reply(self, text, ids=None):
         data = {"reply": text}
@@ -276,6 +308,8 @@ class ChatView(APIView):
                                "timezone": str(self.zone), "search_active": self.search_active}
             if self.awaiting_session_reference:
                 data["context"]["awaiting_session_reference"] = True
+            if self.guidance_topic:
+                data["context"]["guidance_topic"] = self.guidance_topic
             if "?" in text:
                 data["context"]["last_question"] = text.split("?", 1)[0][:399] + "?"
             if self.time_from:
@@ -328,6 +362,7 @@ class ChatView(APIView):
                           f"{start.strftime('%B')} {start.day}, {start.year}, at {clock} {start.strftime('%Z')} ({self.zone}).")
 
     def search_sessions(self, request, term=None, course_id=None, full_name=False, broad=False):
+        self.guidance_topic = None
         self.clear_results()
         if not UniversityEligible().has_permission(request, self):
             return Response({"reply": UniversityEligible.message}, status=403,

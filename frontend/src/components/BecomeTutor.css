@@ -4,6 +4,15 @@
 .application-eyebrow { display: block; margin-bottom: 12px; color: #4b429f; font-size: .8125rem; font-weight: 650; }
 .application-introduction h1 { margin: 0; color: #2b285e; font-size: clamp(1.75rem, 3.2vw, 2.625rem); font-weight: 650; letter-spacing: -.035em; line-height: 1.15; overflow-wrap: anywhere; }
 .application-introduction > p { max-width: 610px; margin: 16px 0 20px; color: #525f79; font-size: .9375rem; line-height: 1.7; }
+.application-introduction.tutor-application-intro { padding: 20px clamp(18px, 4vw, 30px); border-radius: var(--radius-card); margin-bottom: 20px; }
+.tutor-application-intro > p { margin: 12px 0 0; }
+:root[data-theme='dark'] .application-introduction.tutor-application-intro { background: var(--color-surface-raised); border-color: var(--color-border); }
+:root[data-theme='dark'] .application-introduction.tutor-application-intro > p { color: var(--color-text-muted); }
+.tutor-application-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 20px; }
+.tutor-application-toolbar .tutor-application-school-link { color: var(--color-text-muted); font-size: .875rem; text-underline-offset: 3px; padding-block: 8px; }
+.tutor-application-toolbar .tutor-application-school-link:hover { color: var(--color-brand); }
+.tutor-application-school-link:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 4px; border-radius: var(--radius-control); }
+.tutor-application-toolbar > button { max-width: 100%; white-space: normal; }
 .application-intro-notes { display: flex; flex-wrap: wrap; gap: 10px 20px; color: #4c4779; font-size: .8125rem; }
 .application-intro-notes span { display: inline-flex; align-items: center; gap: 7px; }
 .application-intro-notes span::before { content: ''; width: 5px; height: 5px; flex-shrink: 0; border-radius: var(--radius-circle); background: #8074bf; }

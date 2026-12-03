@@ -49,6 +49,10 @@ export function createAssistantApi({ fetchImpl = (...args) => fetch(...args), au
         if (awaiting !== undefined && typeof awaiting !== 'boolean') throw new Error('Invalid clarification state.')
         if (unknown !== undefined && (typeof unknown !== 'string' || unknown.length > 100)) throw new Error('Invalid course name.')
         const search = {}
+        if (data.context?.guidance_topic !== undefined) {
+          if (!['booking', 'meeting', 'attendance', 'tutor_application'].includes(data.context.guidance_topic)) throw new Error('Invalid guidance context.')
+          search.guidance_topic = data.context.guidance_topic
+        }
         for (const field of ['time_from', 'time_until']) {
           const value = data.context?.[field]
           if (value !== undefined) {

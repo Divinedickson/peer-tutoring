@@ -54,6 +54,21 @@ class SessionSearchTests(TutoringFixture):
         Booking.objects.create(student=self.other, session=self.row)
         self.assertIn("No available sessions", self.search().data["reply"])
 
+    def test_find_available_tutors_with_and_without_results_and_provider(self):
+        for action in (model_action("browse_sessions"), "service_unavailable"):
+            with self.subTest(action=action), patch("assistant.views.classify_question", return_value=action):
+                payload = {"message": "Find available tutors", "context": {"guidance_topic": "tutor_application"}}
+                response = self.api.post("/api/assistant/chat/", payload, format="json")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data["context"]["displayed_session_ids"], [self.row.pk])
+                self.assertNotIn("guidance_topic", response.data["context"])
+                booking = Booking.objects.create(student=self.other, session=self.row)
+                empty = self.api.post("/api/assistant/chat/", payload, format="json")
+                self.assertEqual(empty.data["context"]["displayed_session_ids"], [])
+                self.assertIn("match your search", empty.data["reply"])
+                self.assertIn("different course or date", empty.data["reply"])
+                booking.delete()
+
     def test_no_matches(self):
         self.assertIn("full course name", self.search("Find sessions for MISSING999").data["reply"])
 

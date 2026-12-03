@@ -109,6 +109,29 @@ test('drawer carries only ordered course candidates and timezone across a select
   assert.deepEqual(panel.getSnapshot().messages, [])
 })
 
+test('guidance context reaches follow-ups and clears with the account conversation', async () => {
+  const bodies = []
+  const api = createAssistantApi({ fetchImpl: async (_url, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response(JSON.stringify({ reply: 'Open My Bookings.', context: { guidance_topic: 'meeting' } }))
+  } })
+  const panel = createAssistantPanel(api)
+  panel.start(); panel.setQuestion('Where is my meeting link?'); await panel.send()
+  panel.setQuestion('Why cannot I join yet?'); await panel.send()
+  assert.equal(bodies[1].context.guidance_topic, 'meeting')
+  panel.stop(); panel.start()
+  assert.equal(panel.getSnapshot().context.guidance_topic, undefined)
+  panel.setQuestion('Hello'); await panel.send()
+  assert.equal(bodies[2].context.guidance_topic, undefined)
+})
+
+test('unrecognized guidance topics fail closed', async () => {
+  const api = createAssistantApi({ fetchImpl: async () => new Response(JSON.stringify({
+    reply: 'Response', context: { guidance_topic: 'private-account-data' },
+  })) })
+  await assert.rejects(api.ask('Hello', undefined, { timezone: 'UTC' }), /Could not get a reply/)
+})
+
 test('clarification and failure replies retain server context and a chosen date for the next turn', async () => {
   const bodies = []
   const api = createAssistantApi({ fetchImpl: async (_url, options) => {
