@@ -13,6 +13,6 @@ export default function AttendanceConfirmation({ booking, side, sessionStatus, d
     {other && <p>{otherSide === 'tutor' ? 'Tutor' : 'Student'} confirmation: {formatLiveSessionTime(other, timeZone)}</p>}
     {!cancelled && !own && (booking.can_confirm_attendance
       ? <button className="application-primary" type="button" disabled={disabled} onClick={onConfirm}>{pending ? 'Confirming attendance...' : 'Confirm attendance'}</button>
-      : <p>Confirmation becomes available after the session ends. Refresh history to check availability.</p>)}
+      : <p>Confirmation becomes available after both you and the {otherSide} click Join meeting, or after the session ends. Refresh history to check availability.</p>)}
   </div>
 }

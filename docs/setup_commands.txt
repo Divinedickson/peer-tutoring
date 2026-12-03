@@ -2214,7 +2214,10 @@ Pending manual checks: use a fresh one-on-one and a group session during their
 join window. Click Join meeting as one participant, then the other; refresh both
 histories to check the per-booking status. Repeat clicks and confirm the saved
 times stay the same. Check a second group student independently, outside-window
-rejection, and the unchanged after-session attendance/rating actions. Allow the
+rejection, and attendance after both Join clicks or after session end. Ratings
+unlock only after both attendance confirmations, including early confirmations.
+Check that a group student without a Join click cannot confirm early and that
+refreshing history retains confirmation and rating availability. Allow the
 meeting tab to open; click tracking does not prove presence in Google Meet.
 
 Verification results for this change:
@@ -2228,3 +2231,18 @@ Verification results for this change:
 - npm test: 317 tests passed.
 - Changed-file ESLint, npm run build, and git diff --check: passed.
 - Live browser checks remain pending.
+
+Early attendance follow-up:
+- Both server-recorded Join clicks unlock each participant's attendance action
+  for that booking before session end. One click alone does not. After session
+  end, confirmation remains available without Join records for older bookings.
+- Both attendance confirmations unlock the student's rating, including early
+  confirmation. Cancellation, ownership, and duplicate safeguards remain.
+- pipenv run python manage.py test tutoring.tests_attendance tutoring.tests_joins
+  tutoring.tests_ratings --noinput: 31 passed on the separate PostgreSQL database.
+- npm test: 317 passed; production build and changed-file ESLint passed.
+- Django check, migration-drift check, and git diff --check passed. No new
+  migration is needed for this follow-up; no development migrations were run.
+- Live browser checks remain pending: refresh My Bookings and My Sessions
+  before/after both Join clicks, confirm on both sides, then rate; repeat with
+  a second group student who has not yet clicked Join to check independence.

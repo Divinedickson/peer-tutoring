@@ -6,11 +6,12 @@ from django.utils import timezone
 
 from .models import Booking, Course, TutoringSession
 from .scheduling import lock_users
+from .attendance import attendance_window_open
 
 
 def rating_eligible(booking, now):
     return (booking.status == "confirmed" and booking.session.status != "cancelled"
-            and booking.session.end_at <= now and booking.attendance_confirmed)
+            and attendance_window_open(booking, now) and booking.attendance_confirmed)
 
 
 def submit_rating(user, booking_id, rating):
@@ -29,7 +30,7 @@ def submit_rating(user, booking_id, rating):
         booking.session = session
         now = timezone.now()
         if not rating_eligible(booking, now):
-            raise ValidationError("Rate a completed, confirmed booking after both participants confirm attendance.")
+            raise ValidationError("Rate a confirmed booking after both participants confirm attendance.")
         if Booking.objects.filter(student=user, session=session, rating__isnull=False).exists():
             raise ValidationError("You have already rated this session.")
         booking.rating, booking.rated_at = rating, now

@@ -89,16 +89,27 @@ test('group attendees retain separate join and attendance statuses', () => {
   assert.deepEqual(readJoinClicks({}), {})
 })
 
-test('fresh API history reads retain click status in student bookings and the tutor roster', async () => {
+test('refreshed API history unlocks early attendance separately for each group booking', async () => {
   const attendance = { student_attendance_confirmed_at: null, tutor_attendance_confirmed_at: null, attendance_confirmed: false, can_confirm_attendance: false }
   const session = { id: 3, course_code: 'TEST101', course_title: 'Test course', topic: 'Review', status: 'scheduled',
     session_type: 'group', start_at: stamp, end_at: '2027-01-01T16:00:00Z' }
   const booking = { ...session, ...attendance, ...clicks, id: 2, session: 3, status: 'confirmed', session_status: 'scheduled', tutor_name: 'Tutor' }
-  const api = createTutoringApi({ auth, fetchImpl: async (path) => json(path.includes('bookings/mine') ? [booking]
-    : [{ ...session, bookings: [{ id: 2, student_name: 'Student', status: 'confirmed', ...attendance, ...clicks }] }]) })
-  for (let refresh = 0; refresh < 2; refresh++) {
-    assert.equal((await api.myBookings(7))[0].both_join_clicked, true)
-    assert.equal((await api.mySessions(7))[0].bookings[0].both_join_clicked, true)
+  let joined = false
+  const state = () => ({ ...clicks, student_join_clicked_at: joined ? stamp : null, both_join_clicked: joined, can_confirm_attendance: joined })
+  const api = createTutoringApi({ auth, fetchImpl: async (path) => json(path.includes('bookings/mine') ? [{ ...booking, ...state() }]
+    : [{ ...session, bookings: [
+      { id: 2, student_name: 'Student', status: 'confirmed', ...attendance, ...state() },
+      { id: 4, student_name: 'Other student', status: 'confirmed', ...attendance, ...clicks, student_join_clicked_at: null, both_join_clicked: false },
+    ] }]) })
+  for (const recorded of [false, true, true]) {
+    joined = recorded
+    const student = (await api.myBookings(7))[0]
+    const roster = (await api.mySessions(7))[0].bookings
+    assert.equal(student.both_join_clicked, joined)
+    assert.equal(student.can_confirm_attendance, joined)
+    assert.equal(roster[0].can_confirm_attendance, joined)
+    assert.equal(roster[1].can_confirm_attendance, false)
+    assert.equal(student.attendance_confirmed, false)
   }
 })
 

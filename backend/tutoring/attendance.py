@@ -7,6 +7,14 @@ from .models import Booking, Course, TutoringSession
 from .scheduling import lock_users
 
 
+def attendance_window_open(booking, now):
+    """Keep legacy post-session confirmation; recorded joins also unlock it early."""
+    return now >= booking.session.end_at or (
+        booking.student_join_clicked_at is not None
+        and booking.session.tutor_join_clicked_at is not None
+    )
+
+
 def confirm_attendance(user, booking_id):
     with transaction.atomic():
         participants = Q(student_id=user.pk) | Q(session__tutor_id=user.pk)
@@ -23,8 +31,9 @@ def confirm_attendance(user, booking_id):
         now = timezone.now()
         if booking.status != "confirmed" or session.status == "cancelled":
             raise ValidationError("Attendance cannot be confirmed for a cancelled booking or session.")
-        if now < session.end_at:
-            raise ValidationError("Attendance can only be confirmed after the session ends.")
+        booking.session = session
+        if not attendance_window_open(booking, now):
+            raise ValidationError("Attendance becomes available after both participants click Join meeting or after the session ends.")
         field = "student_attendance_confirmed_at" if user.pk == booking.student_id else "tutor_attendance_confirmed_at"
         if getattr(booking, field) is None:
             setattr(booking, field, now)

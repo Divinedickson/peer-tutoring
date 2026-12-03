@@ -53,16 +53,70 @@ class JoinClickTests(TutoringFixture):
                 self.assertEqual(response.data["meeting_url"], self.session.meeting_url)
                 history = self.api_for(self.other).get("/api/tutoring/bookings/mine/").data[0]
                 self.assertFalse(history["both_join_clicked"])
+                self.assertFalse(history["can_confirm_attendance"])
                 self.assertIsNone(history[f"{'tutor' if first == 'student' else 'student'}_join_clicked_at"])
                 self.assertEqual(self.join(second, self.now + timedelta(seconds=1)).status_code, 200)
                 self.assertEqual(self.join(first, self.now + timedelta(seconds=2)).data["join_clicked_at"], response.data["join_clicked_at"])
                 refreshed = self.api_for(self.other).get("/api/tutoring/bookings/mine/").data[0]
                 self.assertTrue(refreshed["both_join_clicked"])
+                self.assertTrue(refreshed["can_confirm_attendance"])
                 self.assertFalse(refreshed["attendance_confirmed"])
                 self.assertIsNone(refreshed["student_attendance_confirmed_at"])
                 self.assertIsNone(refreshed["tutor_attendance_confirmed_at"])
                 roster = self.api_for(self.user).get("/api/tutoring/sessions/mine/").data[0]["bookings"]
                 self.assertTrue(roster[0]["both_join_clicked"])
+                self.assertTrue(roster[0]["can_confirm_attendance"])
+
+    def test_early_attendance_requires_both_recorded_clicks_in_either_order(self):
+        url = f"/api/tutoring/bookings/{self.booking.pk}/confirm-attendance/"
+        for first in ("student", "tutor"):
+            with self.subTest(first=first):
+                Booking.objects.filter(pk=self.booking.pk).update(student_join_clicked_at=None,
+                    student_attendance_confirmed_at=None, tutor_attendance_confirmed_at=None,
+                    rating=None, rated_at=None)
+                TutoringSession.objects.filter(pk=self.session.pk).update(tutor_join_clicked_at=None)
+                for user in (self.other, self.user):
+                    self.assertEqual(self.api_for(user).post(url, {}, format="json").status_code, 400)
+                self.assertEqual(self.join(first).status_code, 200)
+                for user in (self.other, self.user):
+                    self.assertEqual(self.api_for(user).post(url, {}, format="json").status_code, 400)
+                self.assertEqual(self.join("tutor" if first == "student" else "student").status_code, 200)
+                users = (self.other, self.user) if first == "student" else (self.user, self.other)
+                for index, user in enumerate(users):
+                    response = self.api_for(user).post(url, {}, format="json")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertFalse(response.data["can_confirm_attendance"])
+                    if index == 0:
+                        self.assertFalse(self.api_for(self.other).get("/api/tutoring/bookings/mine/").data[0]["can_rate"])
+                        self.assertEqual(self.api_for(self.other).post(
+                            f"/api/tutoring/bookings/{self.booking.pk}/rating/", {"rating": 5}, format="json").status_code, 400)
+                self.booking.refresh_from_db()
+                saved = (self.booking.student_attendance_confirmed_at, self.booking.tutor_attendance_confirmed_at)
+                for user in users:
+                    self.assertEqual(self.api_for(user).post(url, {}, format="json").status_code, 200)
+                self.booking.refresh_from_db()
+                self.assertEqual(saved, (self.booking.student_attendance_confirmed_at, self.booking.tutor_attendance_confirmed_at))
+                self.assertTrue(self.api_for(self.other).get("/api/tutoring/bookings/mine/").data[0]["attendance_confirmed"])
+                roster = self.api_for(self.user).get("/api/tutoring/sessions/mine/").data[0]["bookings"]
+                self.assertTrue(roster[0]["attendance_confirmed"])
+                self.assertTrue(self.api_for(self.other).get("/api/tutoring/bookings/mine/").data[0]["can_rate"])
+                self.assertEqual(self.api_for(self.other).post(
+                    f"/api/tutoring/bookings/{self.booking.pk}/rating/", {"rating": 5}, format="json").status_code, 200)
+                self.assertEqual(self.api_for(self.other).get("/api/tutoring/bookings/mine/").data[0]["rating"], 5)
+
+    def test_both_clicks_do_not_override_cancellation_or_ownership(self):
+        self.join("student")
+        self.join("tutor")
+        url = f"/api/tutoring/bookings/{self.booking.pk}/confirm-attendance/"
+        stranger = get_user_model().objects.create_user("unrelated@example.com", email_verified=True)
+        self.assertEqual(self.api_for(stranger).post(url, {}, format="json").status_code, 404)
+        self.assertEqual(APIClient().post(url, {}, format="json").status_code, 401)
+        for session_status, booking_status in (("scheduled", "cancelled"), ("cancelled", "confirmed")):
+            TutoringSession.objects.filter(pk=self.session.pk).update(status=session_status)
+            Booking.objects.filter(pk=self.booking.pk).update(status=booking_status)
+            for user in (self.other, self.user):
+                self.assertEqual(self.api_for(user).post(url, {}, format="json").status_code, 400)
+            self.assertFalse(self.api_for(self.other).get("/api/tutoring/bookings/mine/").data[0]["can_confirm_attendance"])
 
     def test_group_students_and_late_booking_are_independent(self):
         self.assertEqual(self.join("tutor").status_code, 200)
@@ -76,9 +130,22 @@ class JoinClickTests(TutoringFixture):
         states = {row["id"]: row for row in roster}
         self.assertTrue(states[self.booking.pk]["both_join_clicked"])
         self.assertFalse(states[other_booking.pk]["both_join_clicked"])
+        self.assertTrue(states[self.booking.pk]["can_confirm_attendance"])
+        self.assertFalse(states[other_booking.pk]["can_confirm_attendance"])
+        other_url = f"/api/tutoring/bookings/{other_booking.pk}/confirm-attendance/"
+        for user in (self.user, third):
+            self.assertEqual(self.api_for(user).post(other_url, {}, format="json").status_code, 400)
+        first_url = f"/api/tutoring/bookings/{self.booking.pk}/confirm-attendance/"
+        for user in (self.user, self.other):
+            self.assertEqual(self.api_for(user).post(first_url, {}, format="json").status_code, 200)
+        self.assertTrue(self.api_for(self.other).get("/api/tutoring/bookings/mine/").data[0]["can_rate"])
+        self.assertFalse(self.api_for(third).get("/api/tutoring/bookings/mine/").data[0]["can_rate"])
         self.assertIsNotNone(states[other_booking.pk]["tutor_join_clicked_at"])
         self.assertEqual(self.api_for(third).post(f"/api/tutoring/bookings/{other_booking.pk}/join/", {}, format="json").status_code, 200)
         self.assertTrue(self.api_for(third).get("/api/tutoring/bookings/mine/").data[0]["both_join_clicked"])
+        self.assertTrue(self.api_for(third).get("/api/tutoring/bookings/mine/").data[0]["can_confirm_attendance"])
+        for user in (self.user, third):
+            self.assertEqual(self.api_for(user).post(other_url, {}, format="json").status_code, 200)
 
     def test_window_exact_boundaries_and_repeat_after_end(self):
         for side in ("student", "tutor"):

@@ -946,8 +946,12 @@ A student booking after the tutor joins uses that same tutor timestamp.
 React records the click through its account-scoped API client before navigating
 the reserved meeting tab, reloads history, and ignores late results after an
 account switch. These are click records, not evidence of attendance in Google
-Meet. The separate after-session attendance confirmations and rating rules are
-unchanged. Opening a copied meeting URL outside StudyCircle cannot record a click.
+Meet. Attendance confirmation is a separate action: both participants can confirm
+as soon as that booking has both recorded Join clicks, or after the session ends
+even without click records. Each group student's booking unlocks independently.
+Only after both attendance confirmations can the student rate, including early
+confirmation during the session. Cancellation, ownership, and one-rating rules
+still apply. Opening a copied meeting URL outside StudyCircle cannot record a click.
 Migration `tutoring.0010_join_clicks` is generated and reviewed, but development
 application and live browser checks are pending. Existing rows start with null
 click timestamps.
@@ -959,3 +963,11 @@ includes allowing the fourth daily/twelfth weekly session, rejecting the next,
 concurrent last-slot requests, both Join orders, repeated/concurrent clicks,
 per-student group state, and saved status after history reload. Browser checks
 remain pending after applying the new migration locally.
+
+The early-attendance follow-up passed 31 focused backend attendance, Join, and
+rating tests and all 317 frontend tests, plus production build, changed-file
+lint, Django system/migration-drift checks, and whitespace validation. History
+reload tests cover each group's independent confirmation availability; repeated
+confirmations preserve their first timestamps. This follow-up needs no new
+migration. Live browser verification of early attendance and subsequent rating
+remains pending.

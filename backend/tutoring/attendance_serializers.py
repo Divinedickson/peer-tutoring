@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from .models import Booking
 from .join_serializers import JoinClickSerializer
+from .attendance import attendance_window_open
 
 
 class AttendanceSerializer(serializers.ModelSerializer):
@@ -11,7 +12,7 @@ class AttendanceSerializer(serializers.ModelSerializer):
 
     def get_can_confirm_attendance(self, obj):
         request = self.context.get("request")
-        if request is None or obj.status != "confirmed" or obj.session.status == "cancelled" or timezone.now() < obj.session.end_at:
+        if request is None or obj.status != "confirmed" or obj.session.status == "cancelled" or not attendance_window_open(obj, timezone.now()):
             return False
         if request.user.pk == obj.student_id:
             return obj.student_attendance_confirmed_at is None
